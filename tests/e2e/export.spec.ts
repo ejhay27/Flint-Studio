@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
  * stack plus AudioContext.decodeAudioData.
  */
 
-const makeVideo = async () => {
+const makeVideo = async (TIMING: typeof import('./export.spec').TIMING) => {
   const canvas = document.createElement('canvas');
   canvas.width = 320; canvas.height = 180;
   const ctx = canvas.getContext('2d')!;
@@ -36,7 +36,7 @@ const makeVideo = async () => {
   return new Blob(chunks, { type: 'video/webm' });
 };
 
-const makeWav = () => {
+const makeWav = (TIMING: typeof import('./export.spec').TIMING) => {
   const rate = 48000, seconds = TIMING.fixtureSeconds, frames = Math.round(rate * seconds);
   const buf = new ArrayBuffer(44 + frames * 2);
   const view = new DataView(buf);
@@ -61,26 +61,26 @@ export const TIMING = {
   fixtureFrames: 18,          // 18 frames @30 fps = 0.6 s of fixture video
   fixtureSeconds: 0.6,
   startFrame: 3,              // nonzero export origin: 0.1 s
-  endFrame: 15,               // exclusive end: 0.5 s
+  endFrame: 15,               // inclusive end: 13 exported frames
   exportFps: 30,
   audioPulseCompSeconds: 0.3, // pulse in the source WAV (composition time)
   markerFrame: 9,             // 0.3 s at 30 fps
 };
-TIMING.exportFrames = TIMING.endFrame - TIMING.startFrame;
+TIMING.exportFrames = TIMING.endFrame - TIMING.startFrame + 1;
 TIMING.expectedDuration = TIMING.exportFrames / TIMING.exportFps;
 TIMING.expectedPulseOffset = TIMING.audioPulseCompSeconds - TIMING.startFrame / TIMING.compFps;
 
 const inject = async (page: import('@playwright/test').Page, which: 'video' | 'audio') => {
-  await page.evaluate(async kind => {
+  await page.evaluate(async ({ kind, builder, timing }) => {
     // Fixture builders are inlined so the page needs no extra script.
-    const blob = await (0, eval)(`(${kind === 'video' ? makeVideo.toString() : makeWav.toString()})`)();
+    const blob = await (0, eval)(`(${builder})`)(timing);
     const file = new File([blob], kind === 'video' ? 'fixture.webm' : 'pulse.wav', { type: blob.type });
     const input = document.querySelector('input[type=file]') as HTMLInputElement;
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-  }, which);
+  }, { kind: which, builder: (which === 'video' ? makeVideo : makeWav).toString(), timing: TIMING });
   await page.waitForTimeout(800);
 };
 
@@ -99,7 +99,7 @@ test.describe('offline export', () => {
 
     await inject(page, 'video');
     await inject(page, 'audio');
-    await expect(page.locator('.layer-row, [data-layer-id]').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.clip-block')).toHaveCount(2);
 
 
     // Reduced preview resolution first, then a 720p export with a nonzero start.
@@ -165,8 +165,8 @@ test.describe('offline export', () => {
     expect(info.duration).toBeGreaterThan(0.1);
     expect(info.played).toBe(true);
     expect(info.hasAudio, 'exported file must carry the soundtrack').toBe(true);
-    // The pulse sits at composition 0.3 s; with a 0.24 s start offset it should
-    // appear ~0.06 s after the export origin (tolerance 120 ms).
+    // The pulse sits at composition 0.3 s; start frame 3 is 0.1 s,
+    // so it should appear 0.2 s after export origin (tolerance 120 ms).
     expect(info.pulseAt).not.toBeNull();
     expect(Math.abs((info.pulseAt as number) - TIMING.expectedPulseOffset)).toBeLessThan(0.12);
     expect(info.duration).toBeGreaterThan(TIMING.expectedDuration - 0.1);

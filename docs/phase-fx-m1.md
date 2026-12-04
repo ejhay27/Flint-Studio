@@ -7,6 +7,7 @@ Stacked on `feat/phase4b-m1-edit-transactions` (`a96d5e4`). The requester explic
 - Layer effects now use the compositor instead of being applied twice or disappearing at mask boundaries. Each enabled effect gets a sequential ping-pong pass, so a sampling operation reads its predecessor's output.
 - Isolated passes clear the scene background, avoid sampling their own framebuffer, and explicitly convert hardware-premultiplied layer output into straight-alpha graph values.
 - Linear targets convert once to sRGB for visible output and pixel readback. Adjustment interpolation preserves the destination alpha instead of compositing the same layer over itself.
+- Flat image/video planes use unlit materials so scene lights cannot tint imported pixels. The full regression run caught and verified this with the unchanged asynchronous-thumbnail color contract.
 - Glow samples premultiplied energy and grows alpha over a three-radius halo; source-mask-before and final-mask-after produce different, verifiable results. Existing original tests remain unchanged.
 - Film Grain amount, Hue Shift amount, Turbulence amount and Mirror axis now reach their actual shader slots. Mirror supports both axes; Gaussian and box blur have distinct sample weights; hue amount is signed.
 - Effect keys clamp outside their endpoint range, interpolate sparse numeric/color tracks independently, and do not extrapolate. Existing snapshot keys remain valid. Editing an animated effect writes the changed parameter at the playhead, while static editing remains static.

@@ -115,6 +115,19 @@ test('modifier-wheel zoom anchors time and does not edit the document',async({pa
   await expect.poll(async()=>(await page.locator('.clip-block').boundingBox())!.width).toBeGreaterThan(before);
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
 });
+test('Inspector timing uses the same source-aware trim and key-preserving move contract',async({page})=>{
+  await boot(page,[{...layer,kind:'audio',name:'Sound',audioOffset:10,audioDuration:10,keys:[
+    {frame:30,x:960,y:540,z:0,scale:1,rotation:0,rotationX:0,rotationY:0,opacity:1}]}]);
+  await page.locator('.track-name').first().click();
+  await page.getByRole('button',{name:'Properties',exact:true}).click();
+  await page.getByLabel('Start frame',{exact:true}).fill('30');
+  let data=await save(page);expect(data.layers[0]).toMatchObject({start:30,audioOffset:10,keys:[{frame:40}]});
+  await page.locator('.ruler').click({position:{x:160,y:20}});
+  await page.getByRole('button',{name:'Trim start',exact:true}).click();
+  data=await save(page);expect(data.layers[0]).toMatchObject({start:40,duration:50,audioOffset:20,keys:[{frame:40}]});
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  expect((await save(page)).layers[0]).toMatchObject({start:30,duration:60,audioOffset:10});
+});
 test.describe('phone head trim',()=>{
   test.use({hasTouch:true,isMobile:true});
   test('touch start handle changes source offset once and cancellation never edits',async({page})=>{

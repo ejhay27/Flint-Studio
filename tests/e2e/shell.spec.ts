@@ -51,6 +51,8 @@ for (const view of views) {
 test('phone drawer contains keyboard focus and Escape returns it to the opener', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  await page.getByRole('button',{name:'New project',exact:true}).click();
+  await page.getByRole('button',{name:'Create project',exact:true}).click();
   const browser = page.getByRole('button', { name: 'Browser', exact: true });
   await browser.focus();
   await page.keyboard.press('Enter');
@@ -88,8 +90,11 @@ test('resize reconciles exclusive panels without losing the composition', async 
 test('shared chrome focus, disabled and reduced-motion states are explicit', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  await page.getByRole('button',{name:'New project',exact:true}).click();
+  await page.getByRole('button',{name:'Create project',exact:true}).click();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
+  await page.keyboard.press('Tab');
   await page.getByRole('button', { name: 'Browser', exact: true }).focus();
   const styles = await page.getByRole('button', { name: 'Browser', exact: true }).evaluate(el => ({
     outline: getComputedStyle(el).outlineWidth,

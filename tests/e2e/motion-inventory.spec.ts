@@ -86,7 +86,9 @@ test('spatial text texture retains ink on both sides of its centered origin',asy
 });
 
 test('declared text motions: pixel inventory, responsive controls, time and alias classes',async({page},info)=>{
-  test.setTimeout(1_200_000); // Hosted SwiftShader runs slower than the local worker.
+  // Hosted SwiftShader reached 45/55 entries at the former 20-minute deadline.
+  // Keep every fixture, control, frame and assertion; bound the complete inventory.
+  test.setTimeout(2_400_000);
   const pages=[page,await page.context().newPage()];
   await Promise.all(pages.map(p=>p.setViewportSize({width:1366,height:768})));
   await page.context().route(/fonts\.(googleapis|gstatic)\.com/,route=>route.abort());

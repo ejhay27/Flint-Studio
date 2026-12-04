@@ -1,0 +1,77 @@
+/* Tablet / desktop editing bay. Phone rules and document geometry stay untouched. */
+.workspace-presets,.desktop-context,.workspace-divider { display:none; }
+@media(min-width:700px) {
+  .app { --control-size:32px; }
+  .workspace-presets { display:flex; align-items:center; gap:8px; margin-left:12px; color:var(--text-muted); font-size:11px; }
+  .workspace-presets select { min-height:30px; padding:0 24px 0 8px; font-size:12px; }
+  .workspace-presets button { padding:4px 8px; }
+  .main-workspace { flex:1; min-height:0; }
+  .left-panel { width:var(--browser-width); flex:none; }
+  .right-panel { width:var(--inspector-width); flex:none; }
+  .left-panel,.right-panel { min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .left-panel>.panel-head,.left-panel>.tabs,.left-panel>.project-settings,.left-panel>.bottom-import { flex-shrink:0; }
+  .editor { flex:1; min-width:0; min-height:0; }
+  .left-panel .tabs { overflow-x:auto; }
+  .left-panel .tabs button { flex:none; min-width:0; padding:0 7px; font-size:11px; }
+  .timeline-panel { height:var(--timeline-height); min-height:210px; }
+  .workspace-divider { display:block; flex:none; position:relative; background:var(--surface-base); touch-action:none; user-select:none; z-index:3; }
+  .workspace-divider::after { content:''; position:absolute; background:var(--line); }
+  .divider-x { width:8px; cursor:col-resize; }
+  .divider-x::after { top:0; bottom:0; left:3px; width:1px; }
+  .divider-y { height:10px; cursor:row-resize; }
+  .divider-y::after { left:0; right:0; top:4px; height:1px; }
+  .workspace-divider:hover::after,.workspace-divider:focus-visible::after { background:var(--signal); }
+  .desktop-context { min-height:38px; display:flex; align-items:center; gap:4px; padding:2px 12px; overflow-x:auto; flex:none; background:var(--surface-base); }
+  .desktop-context>span { color:var(--text-muted); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-right:8px; }
+  .desktop-context button { flex:none; padding:4px 10px; }
+  .desktop-context .context-end { margin-left:auto; }
+  .timeline-scroll { touch-action:none; overscroll-behavior:contain; }
+  .preview-wrap { touch-action:none; overflow:hidden; }
+  .preview-board { flex:none; }
+  .track-name { cursor:pointer; }
+  .clip-handle { touch-action:none; }
+  .phone-clip-thumbnail { position:absolute; left:0; top:0; width:64px; height:100%; opacity:.45; pointer-events:none; }
+  .clip-block>span { position:relative; }
+  .clip-block.active>span { background:var(--signal); }
+  .add-popover { bottom:calc(var(--timeline-height) + 12px); }
+  .view-name span { display:none; } /* A passive label is not a fake dropdown. */
+}
+/* Portrait tablet: composition above a full-width, expandable work shelf.
+   Landscape uses a single side dock; desktop retains independent dual docks. */
+@media(min-width:700px) and (max-width:899px) {
+  .main-workspace { flex-direction:column; }
+  .main-workspace>.editor { order:0; }
+  .main-workspace>.workspace-divider { order:1; }
+  .main-workspace>.left-panel,.main-workspace>.right-panel {
+    order:2; width:100%; height:var(--shelf-height); min-height:0;
+  }
+  .left-panel .panel-head,.right-panel .panel-head { min-height:36px; height:36px; }
+  .left-panel .tabs { min-height:36px; height:36px; }
+  .left-panel .project-media-list,.left-panel .asset-list { overflow:auto; }
+  .left-panel .setting-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .left-panel .project-settings { padding:4px 12px; }
+  .left-panel .project-settings .section-label { display:none; }
+  .left-panel .project-settings .wide-btn { margin-top:4px; }
+  .left-panel>.asset-list { min-height:34px; flex:1; }
+  .left-panel .media-label { padding:4px 12px; }
+  .left-panel .bottom-import { padding:4px 12px; }
+  .desktop-context { padding:2px 8px; }
+  .desktop-context>span { max-width:100px; }
+  .workspace-presets { margin-left:0; gap:4px; }
+  .workspace-presets>span { display:none; }
+  .workspace-presets button { font-size:11px; }
+  .workspace-nav { padding:0 8px; gap:4px; }
+  .workspace-nav button { padding:4px 8px; }
+  .workspace-nav .save-status { max-width:110px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+}
+@media(min-width:700px) and (pointer:coarse) {
+  .workspace-nav,.desktop-context { min-height:48px; }
+  .workspace-nav button,.workspace-presets select,.desktop-context button,.panel-head button { min-height:44px; }
+  .top-actions button { min-height:44px; min-width:44px; }
+  .panel-head,.left-panel .tabs { min-height:44px; height:44px; }
+  .divider-x { width:16px; }
+  .divider-x::after { left:7px; }
+  .divider-y { height:16px; }
+  .divider-y::after { top:7px; }
+  .clip-handle { width:24px; }
+}

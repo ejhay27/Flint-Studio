@@ -85,3 +85,38 @@ sheet. Original mouse, native field and keyboard paths remain.
 See `docs/phase4a-m4.md` for the preservation map and explicit tail-trim, global
 lock, retiming, thumbnail and physical-device limits. M5 owns tablet/laptop
 arrangements and presets; M6 owns deep timeline work.
+
+## Tablet / desktop arrangements (Milestone 5)
+
+Extends the established quiet charcoal editing bay, not a new visual identity.
+Operating order: composition name/history/files → workspace arrangement and
+panel switches → Browser / composition / properties → contextual actions →
+resizable multitrack timeline. All existing creative tools remain reachable.
+
+Two candidates were considered: floating/dockable windows versus a bounded
+editing grid. Choose the bounded grid: practical preview priority (Final Cut
+principle) and visible detailed properties (Resolve principle), with a deliberate
+full-width work shelf in portrait rather than a squeezed pair of desktop docks.
+References remain established product principles, not newly scraped screenshots.
+
+This section supersedes M2's fixed tablet/desktop geometry: 700–899px uses a
+resizable lower shelf, 900–1199px an exclusive side dock, 1200px+ independent
+side docks. Portrait/landscape and smaller laptops keep preview space reserved.
+Phone M4 remains unchanged. Browser defaults to264px, Inspector304px, timeline
+280px in Studio; Essentials240/288/232px; Motion240/352/320px. Stored dimensions
+are bounded to the current viewport. Typography,4px rhythm,2px chrome radius
+and existing surface/state tokens remain; no additional palette, font or library.
+
+Real drag dividers are8px mouse /16px coarse-pointer targets with a quiet1px
+line, touch-action isolation, visible hover/focus and ARIA separator values.
+Keyboard arrows8px / Shift32px, Home/End, Escape cancellation. Panels internally
+scroll rather than covering the contextual strip. Primary coarse-pointer chrome
+uses44px targets; dense legacy property exceptions remain documented.
+
+Essentials / Studio / Motion change open panels and dimensions only. The selected
+preset and per-layout sizes persist locally; manual collapse overrides last for
+the current session. Reset sizes restores defaults. Ctrl+Alt+1/2/3 selects presets;
+Ctrl+Alt+B/I toggles panels outside editable fields. Existing real Graph editor,
+Keyframes and type-aware Properties get direct contextual entry paths.
+No free-floating window docking, new editing modes, engine controls or features
+are advertised. Full preservation paths and directive text:docs/phase4a-m5.md.

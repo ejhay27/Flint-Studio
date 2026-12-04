@@ -144,3 +144,27 @@ test.describe('phone head trim',()=>{
     await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
   });
 });
+for(const [width,height] of [[390,844],[768,1024],[1024,768],[1366,768]])test.describe(`clip labels ${width}`,()=>{
+  test.use({hasTouch:width<1200,isMobile:width<1200});
+  test('names clear both trim handles and retain the audio waveform icon',async({page})=>{
+    await boot(page,[{...layer,id:'ridge-label',name:'Ridge / 01',start:0,duration:90},
+      {...layer,id:'audio-label',name:'Ambient tone.wav',kind:'audio',start:0,duration:90}]);
+    await page.setViewportSize({width,height});
+    for(const id of ['ridge-label','audio-label']){
+      const clip=page.locator(`[data-layer-id="${id}"]`);
+      await page.getByRole('button',{name:`Select layer ${id==='ridge-label'?'Ridge / 01':'Ambient tone.wav'}`,exact:true})[width<1200?'tap':'click']();
+      const geometry=await clip.evaluate(el=>{
+        const label=el.querySelector('.clip-name')!,walker=document.createTreeWalker(label,NodeFilter.SHOW_TEXT);
+        let text:Text|null=null,node:Node|null;
+        while((node=walker.nextNode()))if(node.textContent?.trim())text=node as Text;
+        const range=document.createRange(),value=text!.textContent!;
+        range.setStart(text!,value.search(/\S/));range.setEnd(text!,value.trimEnd().length);
+        const r=range.getBoundingClientRect(),head=el.querySelector('.clip-start-handle')!.getBoundingClientRect(),tail=el.querySelector('.clip-handle')!.getBoundingClientRect();
+        return {textLeft:r.left,textRight:r.right,headRight:head.right,tailLeft:tail.left};
+      });
+      expect(geometry.textLeft).toBeGreaterThanOrEqual(geometry.headRight+3);
+      expect(geometry.textRight).toBeLessThanOrEqual(geometry.tailLeft-3);
+    }
+    await expect(page.locator('[data-layer-id="audio-label"] .clip-name .lucide-audio-lines')).toBeVisible();
+  });
+});

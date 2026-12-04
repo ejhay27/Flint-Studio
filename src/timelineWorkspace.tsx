@@ -1,5 +1,5 @@
 import React,{memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Eye,EyeOff,Lock,Unlock,Volume2,MoreHorizontal,Video,Image,Music,Type,Shapes,Camera,Layers,Move,Diamond} from 'lucide-react';
+import {Eye,EyeOff,Lock,Unlock,Volume2,MoreHorizontal,Video,Image,Music,Type,Shapes,Camera,Layers,Move,Diamond,AudioLines} from 'lucide-react';
 import {usePhoneTimeline,PhoneClipThumbnail} from './mobileWorkspace';
 import {moveLayers,trimLayer,snapFrame} from './timelineEdits';
 import type {Layer,Project} from './workspace';
@@ -165,7 +165,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
                 const frame=l.start+b*fps-(l.audioOffset||0);
                 return frame>=l.start&&frame<l.start+l.duration?<i key={i} className="clip-beat" style={{left:(frame-l.start)*px}}/>:null;
               })}
-              <span className="clip-name">{l.locked&&<Lock size={11}/>} {l.name}</span>
+              <span className="clip-name" title={l.name}>{l.locked&&<Lock size={11}/>} {l.kind==='audio'&&<AudioLines size={12} aria-hidden="true"/>}<span className="clip-name-text">{l.name}</span></span>
               {(project.transitions||[]).filter(t=>t.to===l.id).map(t=><button key={t.uid} data-transition-id={t.uid} className="transition-indicator"
                 title="Drag to resize, click to edit" onPointerDown={e=>{if(e.pointerType==='touch')return;e.stopPropagation();
                   const sx=e.clientX,sd=t.duration,from=project.layers.find(x=>x.id===t.from),max=from?Math.max(1,Math.min(from.start+from.duration-l.start,l.duration)):sd;

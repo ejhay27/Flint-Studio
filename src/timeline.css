@@ -2,12 +2,16 @@
 .track-row { height:48px; }
 .track-name { height:48px; min-height:48px; }
 .ruler,.ruler-space { height:28px; min-height:28px; }
-.clip-start-handle { position:absolute; left:0; top:0; bottom:0; width:10px; z-index:6; cursor:ew-resize; touch-action:none; }
+.clip-block { --clip-start-width:10px; --clip-end-width:6px; }
+.clip-start-handle { position:absolute; left:0; top:0; bottom:0; width:var(--clip-start-width); z-index:6; cursor:ew-resize; touch-action:none; }
 .clip-block.active .clip-start-handle { background:var(--signal); border-right:2px solid var(--signal-ink); }
 .clip-start-handle:focus-visible,.clip-handle:focus-visible { outline:2px solid var(--signal); outline-offset:2px; }
 .clip-block[data-selected=true] { box-shadow:inset 0 0 0 1px var(--signal); }
 .clip-block[data-locked=true] { cursor:not-allowed; }
-.clip-name { padding-left:12px; pointer-events:none; }
+.clip-block>.clip-name { width:100%; padding:4px calc(var(--clip-end-width) + 4px) 4px calc(var(--clip-start-width) + 4px); pointer-events:none; }
+.clip-name-text { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.clip-name>svg { flex:none; }
+.clip-block .clip-handle { width:var(--clip-end-width); }
 .transition-indicator { left:28px; z-index:8; }
 .timeline-marker { position:absolute; top:2px; padding:0; min-width:20px; height:24px; background:transparent; color:var(--signal); z-index:9; }
 .timeline-context { position:absolute; right:12px; top:32px; z-index:20; display:grid; padding:6px; background:var(--surface-raised,#292b2e); box-shadow:0 4px 16px #0008; }
@@ -15,9 +19,12 @@
 .timeline-more { position:relative; }
 .timeline-more>summary { cursor:pointer; padding:5px 10px; }
 .timeline-more>.timeline-options { position:fixed; bottom:44px; right:16px; z-index:40; width:240px; padding:8px; background:var(--surface-raised,#292b2e); box-shadow:0 4px 16px #0008; }
+@media(min-width:700px) and (pointer:coarse){
+  .clip-block { --clip-end-width:24px; }
+}
 @media(max-width:699px){
-  .clip-start-handle { width:24px; height:44px; }
+  .clip-block { --clip-start-width:24px; --clip-end-width:24px; }
+  .clip-start-handle { height:44px; }
   .clip-block.active .clip-start-handle::after { content:''; position:absolute; height:16px; width:2px; background:var(--signal-ink); left:10px; top:14px; }
-  .clip-name { padding-left:27px; }
   .timeline-options button { min-height:44px; }
 }

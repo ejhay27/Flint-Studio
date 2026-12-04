@@ -96,7 +96,7 @@
   .sheet-context .chosen { background:var(--signal); color:var(--signal-ink); }
   .add-popover { bottom:72px; right:8px; max-height:calc(100dvh - 140px); }
   .add-popover button { min-height:44px; }
-  .toast { bottom:76px; }
+  .toast, .library-notice, .library-save-error { bottom:calc(76px + env(safe-area-inset-bottom)); }
   .diag-panel { bottom:76px; }
   .export-modal .render-settings input, .export-modal .render-settings select { min-height:44px; }
   .export-modal .render-settings { grid-template-columns:1fr; }

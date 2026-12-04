@@ -16,6 +16,7 @@ for(const [width,height] of [[768,1024],[1024,768],[1366,768],[1280,720]])test(`
   await expect(page.locator('.app')).toHaveAttribute('data-arrangement',portrait?'portrait':width<1200?'tablet':'desktop');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const browser=page.locator('#browser-panel'),before=(await browser.boundingBox())!;
+  if(portrait)expect((await browser.locator('.asset-list').boundingBox())!.height).toBeGreaterThanOrEqual(34);
   await drag(page,'Resize browser',portrait?0:40,portrait?-30:0);
   const after=(await browser.boundingBox())!;
   expect(portrait?after.height-before.height:after.width-before.width).toBeGreaterThan(20);

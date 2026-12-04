@@ -49,9 +49,12 @@
   .left-panel .tabs { min-height:36px; height:36px; }
   .left-panel .project-media-list,.left-panel .asset-list { overflow:auto; }
   .left-panel .setting-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
-  .left-panel .project-settings { padding:8px 12px; }
-  .left-panel .project-settings .section-label { margin-bottom:4px; }
-  .left-panel .project-settings .wide-btn { margin-top:8px; }
+  .left-panel .project-settings { padding:4px 12px; }
+  .left-panel .project-settings .section-label { display:none; }
+  .left-panel .project-settings .wide-btn { margin-top:4px; }
+  .left-panel>.asset-list { min-height:34px; flex:1; }
+  .left-panel .media-label { padding:4px 12px; }
+  .left-panel .bottom-import { padding:4px 12px; }
   .desktop-context { padding:2px 8px; }
   .desktop-context>span { max-width:100px; }
   .workspace-presets { margin-left:0; gap:4px; }

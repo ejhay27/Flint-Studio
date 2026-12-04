@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type PointerEvent as ReactPointerEvent} from 'react';
+import {trimLayer} from './timelineEdits';
 import type {Layer, Project} from './workspace';
 
 const clampZoom = (n:number) => Math.max(.4, Math.min(4, n));
@@ -56,7 +57,7 @@ export function usePhoneTimeline(options:{
   const gesture=useRef<{
     x:number;y:number;scrollX:number;scrollY:number;id?:string;
     start:number;duration:number;mode:'pending'|'pan'|'move'|'trim'|'pinch'|'menu'|'transition';
-    handle:boolean;selected:boolean;zoom:number;distance:number;anchor:number;
+    handle:boolean;head:boolean;selected:boolean;zoom:number;distance:number;anchor:number;
     node?:HTMLElement;left:string;width:string;patch?:Partial<Layer>;
     transitionUid?:string;transitionStart?:number;transitionDuration?:number;transitionMax?:number;
   }|null>(null);
@@ -80,7 +81,7 @@ export function usePhoneTimeline(options:{
         const from=o.project.layers.find(l=>l.id===t?.from),to=o.project.layers.find(l=>l.id===t?.to);
         gesture.current={x:e.clientX,y:e.clientY,scrollX:el.scrollLeft,scrollY:el.scrollTop,
           id:layer?.id,start:layer?.start||0,duration:layer?.duration||1,mode:'pending',
-          handle:!!(e.target as HTMLElement).closest('.clip-handle'),selected:layer?.id===o.selected&&!layer?.locked,
+          handle:!!(e.target as HTMLElement).closest('.clip-handle,.clip-start-handle'),head:!!(e.target as HTMLElement).closest('.clip-start-handle'),selected:layer?.id===o.selected&&!layer?.locked,
           zoom:o.zoom,distance:0,anchor:0,node:node||undefined,left:node?.style.left||'',width:node?.style.width||'',
           transitionUid:t?.uid,transitionStart:t?.duration,transitionMax:from&&to?Math.max(1,Math.min(from.start+from.duration-to.start,to.duration)):t?.duration};
         if(layer&&!t)timer.current=setTimeout(()=>{
@@ -121,8 +122,10 @@ export function usePhoneTimeline(options:{
         g.patch={start};if(g.node)g.node.style.left=`${start*px}px`;
       }
       if(g.mode==='trim'){
-        const duration=Math.max(1,o.snap(g.start+g.duration+Math.round(dx/px))-g.start);
-        g.patch={duration};if(g.node)g.node.style.width=`${Math.max(24,duration*px)}px`;
+        const layer=o.project.layers.find(l=>l.id===g.id)!;
+        const next=trimLayer(layer,g.head?'start':'end',o.snap((g.head?g.start:g.start+g.duration)+Math.round(dx/px)),o.project.fps,Math.round(o.project.duration*o.project.fps));
+        g.patch=g.head?{start:next.start,duration:next.duration}:{duration:next.duration};
+        if(g.node){g.node.style.left=`${next.start*px}px`;g.node.style.width=`${Math.max(24,next.duration*px)}px`};
       }
       if(g.mode==='transition')g.transitionDuration=Math.max(1,Math.min(g.transitionMax||1,(g.transitionStart||1)+Math.round(dx/px)));
       return;

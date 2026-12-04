@@ -87,6 +87,8 @@ const inject = async (page: import('@playwright/test').Page, which: 'video' | 'a
 test.describe('offline export', () => {
   test('exports a playable 720p WebM with synced audio', async ({ page }) => {
     await page.goto('/');
+  await page.getByRole('button',{name:'New job',exact:true}).click();
+  await page.getByRole('button',{name:'Create job',exact:true}).click();
     await expect(page.locator('canvas.spatial-live')).toBeVisible();
     const playheadBefore = (await page.locator('.time-readout').innerText()).trim();
     expect(playheadBefore.length).toBeGreaterThan(0);
@@ -177,6 +179,8 @@ test.describe('offline export', () => {
 
   test('cancellation restores preview state', async ({ page }) => {
     await page.goto('/');
+  await page.getByRole('button',{name:'New job',exact:true}).click();
+  await page.getByRole('button',{name:'Create job',exact:true}).click();
     await expect(page.locator('canvas.spatial-live')).toBeVisible();
     const caps = await page.evaluate(() => typeof (window as any).VideoEncoder === 'function');
     test.skip(!caps, 'WebCodecs VideoEncoder unavailable');

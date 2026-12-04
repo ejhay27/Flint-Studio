@@ -43,4 +43,15 @@ Browser retains Project/Effects/Fonts/Transitions/Assets. Inspector contents and
 
 Removed only nonfunctional furniture: permanent wordmark, unconditional SAVED badge and Fit preview button with no handler. Actual fit behavior is now container/aspect-ratio based. This does not introduce independent preview zoom/pan.
 
-Home, bottom-sheet editing, tablet/desktop workspace presets, panel resizing/docking, timeline reconstruction and advanced rendering fixes remain later milestones. Known inert lock/snap and Trace limitations remain documented rather than silently presented as fixed.
+Bottom-sheet editing, tablet/desktop workspace presets, panel resizing/docking, timeline reconstruction and advanced rendering fixes remain later milestones. Known inert lock/snap and Trace limitations remain documented rather than silently presented as fixed.
+
+
+## Home / local library (Milestone 3)
+
+Operating order: identify the local library → create/import → scan real previews and dates → search/sort → open → edit → return safely. Rename/duplicate/delete are per-item actions; deletion requires a named modal confirmation. Settings change new-composition defaults only.
+
+Continue the editing-bay direction rather than introducing a dashboard, sidebar, hero or brand block. Native HIG-style library/action separation supplies orientation; Final Cut-style content-first browsing supplies density. Deliberate deviation: the app opens at the local library, never at a welcome/marketing screen or an unexplained autosave. No newly browsed reference screenshots or borrowed branded assets.
+
+Home uses existing charcoal/type/action tokens:20px title,14px item/section names,13px controls,12px metadata,4px rhythm,20px phone margins,24px column gaps. One phone column, two portrait-tablet columns and fluid wider grids. Previews are actual last-rendered app frames (max320px JPEG), not illustrations or generic thumbnail art. Missing/not-yet-decoded frames remain explicitly unavailable. Image/video readiness invalidates the existing preview once, so thumbnails do not freeze on an undecoded black texture.
+
+Primary phone actions, menu targets and form fields have44px hit areas. Native modal focus containment is paired with explicit opener restoration and StrictMode-safe close handling. Status names the boundary: Unsaved changes / Saving locally / Saved locally / Not saved. A local commit is not a portable media package or cloud backup.

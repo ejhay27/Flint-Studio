@@ -146,3 +146,26 @@ test('camera guide drag is one cancellable transaction and locked camera positio
   await page.getByRole('button',{name:'Lock Camera',exact:true}).click();await cameraDrag();
   expect((await save(page)).layers[1].x).toBe(camera.x);
 });
+test('camera guide click-to-position remains functional and undoable',async({page})=>{
+  await boot(page,[clip,{...clip,id:'camera',name:'Camera',kind:'camera',keys:[]}]);
+  const overlay=page.locator('.camera-guide-overlay'),b=(await overlay.boundingBox())!;
+  await overlay.click({position:{x:b.width*.3,y:b.height*.4}});
+  expect((await save(page)).layers[1].x).toBeCloseTo(1920*.3,0);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  expect((await save(page)).layers[1].x).toBe(clip.x);
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});
+for(const reason of ['pointercancel','lostpointercapture'])test(`graph ${reason} discards the draft without a history entry`,async({page})=>{
+  await boot(page);await graph(page);
+  const point=page.locator('.graph-point').last();await point.scrollIntoViewIfNeeded();
+  const b=(await point.boundingBox())!;
+  await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+  await page.mouse.move(b.x+b.width/2-10,b.y+b.height/2+12,{steps:4});
+  await point.evaluate((el,reason)=>{
+    if(reason==='lostpointercapture')el.releasePointerCapture(1);
+    else window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:1}));
+  },reason);
+  await page.mouse.up();
+  expect((await save(page)).layers[0].keys).toEqual(clip.keys);
+  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});

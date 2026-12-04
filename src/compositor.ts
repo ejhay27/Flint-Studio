@@ -59,6 +59,7 @@ export type MaskOrder = 'before' | 'after';
 /** Pre-baked effect stack uniforms (built by the caller from EFFECTS). */
 export type EffectUniforms = {
   count: number;
+  frame?: number;
   types: number[];
   params: THREE.Vector4[];
   colors: THREE.Vector3[];
@@ -210,6 +211,10 @@ export function matrixToGL(m: number[]): number[] {
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const linearToSRGBBytes = Uint8Array.from({ length: 256 }, (_, byte) => {
+  const v = byte / 255;
+  return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+});
 
 /** CPU mirror of the shader blend, used by the render regression tests. */
 export function blendPixel(
@@ -305,15 +310,20 @@ uniform mat3 uPinInv;
 uniform float uOpacity;
 uniform int uBlend;
 uniform int uUseDst;
+uniform int uPremultiplied;
+uniform int uAdjustment;
 ${COMMON_BLEND}
 void main(){
   vec2 suv = vUv;
   if(uHasPin==1){
     vec3 p = uPinInv * vec3(vUv, 1.0);
     suv = p.xy / max(0.00001, p.z);
-    if(suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0){ gl_FragColor = vec4(0.0); return; }
+    if(suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0){
+      gl_FragColor = uUseDst==1 ? texture2D(tDst, vUv) : vec4(0.0); return;
+    }
   }
   vec4 src = texture2D(tLayer, suv);
+  if(uPremultiplied==1) src.rgb = src.a > 0.00001 ? src.rgb / src.a : vec3(0.0);
   float m = 1.0;
   if(uHasMask==1){
     float a = texture2D(tMask, vUv).a;
@@ -325,7 +335,15 @@ void main(){
     float v = (uMatteType==0 || uMatteType==1) ? mc.a : lv;
     m *= (uMatteType==0 || uMatteType==2) ? v : (1.0 - v);
   }
-  src.a *= clamp(m, 0.0, 1.0) * uOpacity;
+  float coverage = clamp(m, 0.0, 1.0) * uOpacity;
+  if(uAdjustment==1 && uUseDst==1 && uBlend==0){
+    vec4 dst = texture2D(tDst, vUv);
+    float alpha = mix(dst.a, src.a, coverage);
+    vec3 rgb = mix(dst.rgb * dst.a, src.rgb * src.a, coverage);
+    gl_FragColor = vec4(alpha > 0.00001 ? rgb / alpha : vec3(0.0), alpha);
+    return;
+  }
+  src.a *= coverage;
   if(uUseDst==0){ gl_FragColor = src; return; }
   gl_FragColor = flintBlend(texture2D(tDst, vUv), src, uBlend);
 }
@@ -334,7 +352,11 @@ void main(){
 export const BLIT_FRAG = `
 varying vec2 vUv;
 uniform sampler2D tSrc;
-void main(){ gl_FragColor = texture2D(tSrc, vUv); }
+void main(){
+  gl_FragColor = texture2D(tSrc, vUv);
+  #include <colorspace_fragment>
+  #include <premultiplied_alpha_fragment>
+}
 `;
 
 export const EFFECT_PASS_FRAG = `
@@ -420,6 +442,8 @@ export class FlintCompositor {
         uOpacity: { value: 1 },
         uBlend: { value: 0 },
         uUseDst: { value: 0 },
+        uPremultiplied: { value: 0 },
+        uAdjustment: { value: 0 },
       },
       vertexShader: QUAD_VERT,
       fragmentShader: COMPOSITE_FRAG,
@@ -432,6 +456,7 @@ export class FlintCompositor {
       uniforms: { tSrc: { value: null } },
       vertexShader: QUAD_VERT,
       fragmentShader: BLIT_FRAG,
+      premultipliedAlpha: renderer.getContext().getContextAttributes?.()?.premultipliedAlpha ?? true,
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -504,6 +529,7 @@ export class FlintCompositor {
       cached.uniforms.flintEffectTypes.value = fx.types.slice(0, 16);
       cached.uniforms.flintEffectParams.value = fx.params.slice(0, 16);
       cached.uniforms.flintEffectColors.value = fx.colors.slice(0, 16);
+      cached.uniforms.flintFrame.value = fx.frame ?? 0;
       return cached;
     }
     if (this.effectMats.size > 24) {
@@ -521,7 +547,7 @@ export class FlintCompositor {
         flintEffectTypes: { value: fx.types.slice(0, 16) },
         flintEffectParams: { value: fx.params.slice(0, 16) },
         flintEffectColors: { value: fx.colors.slice(0, 16) },
-        flintFrame: { value: 0 },
+        flintFrame: { value: fx.frame ?? 0 },
         flintTransition: { value: new THREE.Vector4(0, 0, 0, 0) },
         flintTransitionColor: { value: new THREE.Vector3(0, 0, 0) },
       },
@@ -554,6 +580,10 @@ export class FlintCompositor {
     } catch {
       return null;
     }
+    // Targets contain straight linear RGBA; ImageData/export consumes straight sRGB.
+    for (let i = 0; i < buffer.length; i += 4) {
+      for (let c = 0; c < 3; c++) buffer[i + c] = linearToSRGBBytes[buffer[i + c]];
+    }
     return { data: buffer, width: t.w, height: t.h };
   }
 
@@ -570,6 +600,7 @@ export class FlintCompositor {
     this.disposeTarget(this.fxRT);
     this.disposeTarget(this.tmpRT);
     this.a = this.b = this.layerRT = this.matteRT = this.fxRT = this.tmpRT = null;
+    this.lastResult = null;
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     this.compMat.dispose();
@@ -612,11 +643,18 @@ export class FlintCompositor {
     this.setVisibility(opts.scene, new Set(objects), opts.always);
     const r = this.renderer;
     const prevTarget = r.getRenderTarget();
-    r.setRenderTarget(target ? target.rt : null);
-    r.setClearColor(0x000000, clearAlpha);
-    r.clear(true, true, true);
-    r.render(opts.scene, opts.camera);
-    r.setRenderTarget(prevTarget);
+    const background = opts.scene.background;
+    try {
+      // A scene background would make every isolated layer opaque.
+      opts.scene.background = null;
+      r.setRenderTarget(target ? target.rt : null);
+      r.setClearColor(0x000000, clearAlpha);
+      r.clear(true, true, true);
+      r.render(opts.scene, opts.camera);
+    } finally {
+      opts.scene.background = background;
+      r.setRenderTarget(prevTarget);
+    }
     this.stats.passes++;
   }
 
@@ -633,7 +671,7 @@ export class FlintCompositor {
   private composite(
     layerTex: THREE.Texture,
     dstTex: THREE.Texture | null,
-    params: { mask?: MaskRef | null; matteTex?: THREE.Texture | null; matte?: MatteKind; pin?: { tl: Pt; tr: Pt; br: Pt; bl: Pt } | null; opacity: number; blend: BlendMode; width: number; height: number },
+    params: { mask?: MaskRef | null; matteTex?: THREE.Texture | null; matte?: MatteKind; pin?: { tl: Pt; tr: Pt; br: Pt; bl: Pt } | null; opacity: number; blend: BlendMode; width: number; height: number; premultiplied?: boolean; adjustment?: boolean },
     out: Target,
   ) {
     const u = this.compMat.uniforms;
@@ -654,6 +692,8 @@ export class FlintCompositor {
       u.uHasPin.value = 0;
     }
     u.uOpacity.value = params.opacity;
+    u.uPremultiplied.value = params.premultiplied ? 1 : 0;
+    u.uAdjustment.value = params.adjustment ? 1 : 0;
     u.uBlend.value = Math.max(0, BLEND_MODES.indexOf(params.blend));
     u.uUseDst.value = dstTex ? 1 : 0;
     u.tDst.value = dstTex;
@@ -671,7 +711,10 @@ export class FlintCompositor {
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
     this.stats.adjustments = 0;
+    this.stats.groups = 0;
+    this.stats.maskBeforeEffects = 0;
     this.stats.shaderErrors = [];
+    this.lastResult = null;
 
     const layered =
       !!opts.offscreen ||
@@ -719,35 +762,39 @@ export class FlintCompositor {
       spare = t;
     };
 
+    const applyEffects = (input: THREE.Texture, fx: EffectUniforms) => {
+      let texture = input;
+      for (let i = 0; i < Math.min(16, fx.count); i++) {
+        // Each effect samples the previous result, never its own attachment.
+        const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
+        const slot: EffectUniforms = {
+          count: 1, frame: fx.frame, key: `${fx.key}:${i}`,
+          types: [fx.types[i], ...Array(15).fill(0)],
+          params: [fx.params[i], ...Array.from({ length: 15 }, () => new THREE.Vector4())],
+          colors: [fx.colors[i], ...Array.from({ length: 15 }, () => new THREE.Vector3())],
+        };
+        const mat = this.effectMaterial(slot);
+        mat.uniforms.tInput.value = texture;
+        this.drawQuad(mat, out);
+        texture = out.rt.texture;
+      }
+      return texture;
+    };
+
     for (const item of opts.items) {
       if (item.type === 'adjustment') {
         if (!stackReady(item.effects)) continue;
-        const mat = this.effectMaterial(item.effects!);
-        mat.uniforms.tInput.value = acc.rt.texture;
-        // adjusted copy of the composite so far
-        this.drawQuad(mat, tmpTarget);
+        const adjusted = applyEffects(acc.rt.texture, item.effects!);
         const adjBlend = item.blend || 'normal';
-        if (adjBlend === 'normal') {
-          // straight alpha over: hardware blending replaces only inside the mask
-          this.compMat.blending = THREE.NormalBlending;
-          this.composite(tmpTarget.rt.texture, null, {
-            mask: item.mask || null,
-            opacity: item.opacity ?? 1,
-            blend: adjBlend,
-            width: opts.width,
-            height: opts.height,
-          }, acc);
-          this.compMat.blending = THREE.NoBlending;
-        } else {
-          this.composite(tmpTarget.rt.texture, acc.rt.texture, {
-            mask: item.mask || null,
-            opacity: item.opacity ?? 1,
-            blend: adjBlend,
-            width: opts.width,
-            height: opts.height,
-          }, spare);
-          swap();
-        }
+        this.composite(adjusted, acc.rt.texture, {
+          adjustment: true,
+          mask: item.mask || null,
+          opacity: item.opacity ?? 1,
+          blend: adjBlend,
+          width: opts.width,
+          height: opts.height,
+        }, spare);
+        swap();
         this.stats.adjustments++;
         continue;
       }
@@ -771,55 +818,36 @@ export class FlintCompositor {
       const maskOrder: MaskOrder = item.maskOrder || 'after';
       const hasMask = !!item.mask;
 
-      // mask-before-effects: clip the source first, then let effects bleed past it
-      if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) {
-        this.compMat.blending = THREE.NoBlending;
-        this.composite(layerTex, null, {
-          mask: item.mask!,
-          opacity: 1,
-          blend: 'normal',
-          width: opts.width,
-          height: opts.height,
-        }, fxTarget);
-        layerTex = fxTarget.rt.texture;
-        this.stats.maskBeforeEffects++;
-      }
+      // Object passes use hardware premultiplied alpha; the graph uses straight RGBA.
+      // Clip here for mask-before, then effects can expand the clipped source.
+      this.composite(layerTex, null, {
+        mask: hasMask && maskOrder === 'before' && stackReady(itemEffects) ? item.mask! : null,
+        premultiplied: true,
+        opacity: 1,
+        blend: 'normal',
+        width: opts.width,
+        height: opts.height,
+      }, tmpTarget);
+      layerTex = tmpTarget.rt.texture;
+      if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
-        const mat = this.effectMaterial(itemEffects!);
-        mat.uniforms.tInput.value = layerTex;
-        this.drawQuad(mat, fxTarget);
-        layerTex = fxTarget.rt.texture;
+        layerTex = applyEffects(layerTex, itemEffects!);
       }
 
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
       const blend = item.blend || 'normal';
-      if (blend === 'normal') {
-        this.compMat.blending = THREE.NormalBlending;
-        this.composite(layerTex, null, {
-          mask: compositeMask,
-          matteTex,
-          matte: itemMatte?.type,
-          pin: itemPin || null,
-          opacity: item.opacity ?? 1,
-          blend,
-          width: opts.width,
-          height: opts.height,
-        }, acc);
-        this.compMat.blending = THREE.NoBlending;
-      } else {
-        this.composite(layerTex, acc.rt.texture, {
-          mask: compositeMask,
-          matteTex,
-          matte: itemMatte?.type,
-          pin: itemPin || null,
-          opacity: item.opacity ?? 1,
-          blend,
-          width: opts.width,
-          height: opts.height,
-        }, spare);
-        swap();
-      }
+      this.composite(layerTex, acc.rt.texture, {
+        mask: compositeMask,
+        matteTex,
+        matte: itemMatte?.type,
+        pin: itemPin || null,
+        opacity: item.opacity ?? 1,
+        blend,
+        width: opts.width,
+        height: opts.height,
+      }, spare);
+      swap();
       this.stats.layers++;
     }
 

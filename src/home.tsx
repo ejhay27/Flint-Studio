@@ -20,13 +20,13 @@ function DimensionFields({value,onChange}:{value:Defaults;onChange:(v:Defaults)=
 export default function Studio() {
   const [entries,setEntries]=useState<LibraryEntry[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[session,setSession]=useState<LibraryEntry|null>(null);
   const [message,setMessage]=useState(''),[status,setStatus]=useState('Saved locally'),[query,setQuery]=useState(''),[sort,setSort]=useState('modified'),[modal,setModal]=useState<Modal|null>(null);
-  const [name,setName]=useState('Untitled job'),[defaults,setDefaults]=useState<Defaults>(defaultSettings),[dimensions,setDimensions]=useState<Defaults>(defaultSettings),[busy,setBusy]=useState(false);
+  const [name,setName]=useState('Untitled project'),[defaults,setDefaults]=useState<Defaults>(defaultSettings),[dimensions,setDimensions]=useState<Defaults>(defaultSettings),[busy,setBusy]=useState(false);
   const importRef=useRef<HTMLInputElement>(null),draft=useRef<LibraryEntry|null>(null),timer=useRef<number|undefined>(undefined),capture=useRef<Capture>(()=>undefined);
   const previewRevision=useRef(-1);const serial=useRef(Promise.resolve()),revision=useRef(0),signature=useRef(''),content=useRef(''),initialized=useRef(false);
   const refresh=useCallback(async()=>setEntries(await listEntries()),[]);
   const start=useCallback((entry:LibraryEntry)=>{
     clearTimeout(timer.current);draft.current=entry;signature.current=JSON.stringify(entry.document);content.current=contentSignature(entry.document);revision.current++;
-    previewRevision.current=-1;setSession(entry);setStatus('Saved locally');setError('');setMessage('Job opened');
+    previewRevision.current=-1;setSession(entry);setStatus('Saved locally');setError('');setMessage('Project opened');
     // The legacy seed link remains supported, but Home is the normal launch route.
     history.replaceState(null,'',location.pathname);
   },[]);
@@ -98,7 +98,7 @@ export default function Studio() {
     }catch(e){setError(`Could not open file: ${errorText(e)}`)}
   };
   const openModal=(m:Modal)=>{
-    setError('');setDimensions(defaults);setName(m.kind==='rename'?m.entry.document.name:'Untitled job');setModal(m);
+    setError('');setDimensions(defaults);setName(m.kind==='rename'?m.entry.document.name:'Untitled project');setModal(m);
   };
   const saveModal=async(e:React.FormEvent)=>{
     e.preventDefault();if(!modal)return;setBusy(true);setError('');
@@ -120,20 +120,20 @@ export default function Studio() {
   </>;
   const filtered=entries.filter(e=>e.document.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>sort==='name'?a.document.name.localeCompare(b.document.name):sort==='oldest'?a.modifiedAt-b.modifiedAt:b.modifiedAt-a.modifiedAt);
   return <main className="library-home">
-    <header className="library-top"><h1>Jobs</h1><button aria-label="Settings" onClick={()=>openModal({kind:'settings'})}><Settings size={18}/><span>Settings</span></button></header>
+    <header className="library-top"><h1>Projects</h1><button aria-label="Settings" onClick={()=>openModal({kind:'settings'})}><Settings size={18}/><span>Settings</span></button></header>
     <section className="library-actions" aria-label="Library actions">
-      <button className="library-primary" disabled={!ready} onClick={()=>openModal({kind:'new'})}><Plus size={18}/>New job</button>
+      <button className="library-primary" disabled={!ready} onClick={()=>openModal({kind:'new'})}><Plus size={18}/>New project</button>
       <button disabled={!ready} onClick={()=>importRef.current?.click()}><FolderOpen size={18}/>Open / import</button>
-      <input ref={importRef} hidden type="file" aria-label="Open job file" accept=".flint,.json,application/json" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/>
+      <input ref={importRef} hidden type="file" aria-label="Open project file" accept=".flint,.json,application/json" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/>
       <span className="library-storage">Local library</span>
     </section>
     {error&&!modal&&<div className="library-error" role="alert">{error}{!ready?<button onClick={()=>void initialize()}>Retry library</button>:<button onClick={()=>setError('')}>Dismiss</button>}</div>}
     <section className="library-recent" aria-labelledby="recent-heading">
-      <div className="library-tools"><h2 id="recent-heading">Recent jobs <span>{entries.length}</span></h2>
-        <label className="library-search"><Search size={16}/><input aria-label="Search jobs" placeholder="Search jobs" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <label className="library-sort"><span>Sort</span><select aria-label="Sort jobs" value={sort} onChange={e=>setSort(e.target.value)}><option value="modified">Last modified</option><option value="oldest">Oldest modified</option><option value="name">Name A–Z</option></select></label>
+      <div className="library-tools"><h2 id="recent-heading">Recent projects <span>{entries.length}</span></h2>
+        <label className="library-search"><Search size={16}/><input aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+        <label className="library-sort"><span>Sort</span><select aria-label="Sort projects" value={sort} onChange={e=>setSort(e.target.value)}><option value="modified">Last modified</option><option value="oldest">Oldest modified</option><option value="name">Name A–Z</option></select></label>
       </div>
-      {!ready?<p role="status">{error?'Library not loaded. Your data has not been removed.':'Loading local library…'}</p>:!entries.length?<div className="library-empty"><Film size={24}/><h3>No jobs yet</h3><p>Create one or open a .flint file.</p></div>:!filtered.length?<div className="library-empty"><h3>No matching jobs</h3><button onClick={()=>setQuery('')}>Clear search</button></div>:<ul className="library-grid">{filtered.map(entry=><li key={entry.id} className="library-item">
+      {!ready?<p role="status">{error?'Library not loaded. Your data has not been removed.':'Loading local library…'}</p>:!entries.length?<div className="library-empty"><Film size={24}/><h3>No projects yet</h3><p>Create one or open a .flint file.</p></div>:!filtered.length?<div className="library-empty"><h3>No matching projects</h3><button onClick={()=>setQuery('')}>Clear search</button></div>:<ul className="library-grid">{filtered.map(entry=><li key={entry.id} className="library-item">
         <button className="library-open" aria-label={`Open ${entry.document.name}`} onClick={()=>start(entry)}>
           <span className="library-thumbnail">{entry.thumbnail?<img src={entry.thumbnail} alt={`Preview of ${entry.document.name}`}/>:<span className="library-no-preview"><Film size={24}/><span>{entry.document.layers.length?'Preview unavailable':'Empty composition'}</span></span>}</span>
           <span className="library-item-name">{entry.document.name}</span>
@@ -148,15 +148,15 @@ export default function Studio() {
       </li>)}</ul>}
     </section>
     <footer className="library-footnote">Stored in this browser. .flint files do not include media.</footer>
-    {modal&&<Dialog title={modal.kind==='new'?'New job':modal.kind==='settings'?'Settings':modal.kind==='rename'?'Rename job':'Delete job'} onClose={()=>{if(!busy)setModal(null)}}>
+    {modal&&<Dialog title={modal.kind==='new'?'New project':modal.kind==='settings'?'Settings':modal.kind==='rename'?'Rename project':'Delete project'} onClose={()=>{if(!busy)setModal(null)}}>
       <form onSubmit={saveModal}>
-        {modal.kind==='delete'?<p>Delete “{modal.entry.document.name}” from this browser? Downloaded files and other jobs are not deleted. This cannot be undone.</p>:<>
+        {modal.kind==='delete'?<p>Delete “{modal.entry.document.name}” from this browser? Downloaded files and other projects are not deleted. This cannot be undone.</p>:<>
           {modal.kind!=='settings'&&<label className="library-name-label">Name<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>}
-          {(modal.kind==='new'||modal.kind==='settings')&&<><p className="library-muted">{modal.kind==='settings'?'Defaults for new compositions. Existing jobs are unchanged.':'Composition settings'}</p><DimensionFields value={dimensions} onChange={setDimensions}/></>}
+          {(modal.kind==='new'||modal.kind==='settings')&&<><p className="library-muted">{modal.kind==='settings'?'Defaults for new compositions. Existing projects are unchanged.':'Composition settings'}</p><DimensionFields value={dimensions} onChange={setDimensions}/></>}
           {modal.kind==='settings'&&<p className="library-muted">Changes save locally. Keep downloaded copies and original media; clearing browser data removes this library.</p>}
         </>}
         {error&&<p role="alert">{error}</p>}
-        <div className="library-dialog-actions"><button type="button" disabled={busy} onClick={()=>setModal(null)}>Cancel</button><button className={modal.kind==='delete'?'library-danger':'library-primary'} disabled={busy||((modal.kind==='new'||modal.kind==='rename')&&!name.trim())}>{busy?'Saving…':modal.kind==='new'?'Create job':modal.kind==='delete'?'Delete permanently':'Save'}</button></div>
+        <div className="library-dialog-actions"><button type="button" disabled={busy} onClick={()=>setModal(null)}>Cancel</button><button className={modal.kind==='delete'?'library-danger':'library-primary'} disabled={busy||((modal.kind==='new'||modal.kind==='rename')&&!name.trim())}>{busy?'Saving…':modal.kind==='new'?'Create project':modal.kind==='delete'?'Delete permanently':'Save'}</button></div>
       </form>
     </Dialog>}
   </main>;

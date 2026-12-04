@@ -2,16 +2,16 @@ import {test,expect,type Page} from '@playwright/test';
 import {sceneMaskGlow,sceneSpatial,sceneAnimation30,encodeScene} from './scenes';
 
 const sizes=[{width:390,height:844},{width:768,height:1024},{width:1024,height:768},{width:1366,height:768}];
-async function home(page:Page){await page.goto('/');await expect(page.getByRole('button',{name:'New job',exact:true})).toBeEnabled()}
+async function home(page:Page){await page.goto('/');await expect(page.getByRole('button',{name:'New project',exact:true})).toBeEnabled()}
 async function create(page:Page,name='First cut'){
-  await page.getByRole('button',{name:'New job',exact:true}).click();
-  await page.getByRole('dialog',{name:'New job',exact:true}).getByLabel('Name',{exact:true}).fill(name);
-  await page.getByRole('button',{name:'Create job',exact:true}).click();
+  await page.getByRole('button',{name:'New project',exact:true}).click();
+  await page.getByRole('dialog',{name:'New project',exact:true}).getByLabel('Name',{exact:true}).fill(name);
+  await page.getByRole('button',{name:'Create project',exact:true}).click();
   await expect(page.locator('canvas.spatial-live')).toBeVisible();
 }
-async function back(page:Page){await page.getByRole('button',{name:'Back to jobs',exact:true}).click();await expect(page.locator('.library-home')).toBeVisible()}
+async function back(page:Page){await page.getByRole('button',{name:'Back to projects',exact:true}).click();await expect(page.locator('.library-home')).toBeVisible()}
 async function importDocument(page:Page,document:unknown){
-  await page.getByLabel('Open job file',{exact:true}).setInputFiles({name:'fixture.flint',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});
+  await page.getByLabel('Open project file',{exact:true}).setInputFiles({name:'fixture.flint',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document))});
   await expect(page.locator('canvas.spatial-live')).toBeVisible();
 }
 async function entries(page:Page){
@@ -21,7 +21,7 @@ async function entries(page:Page){
 }
 for(const view of sizes)test(`Home and creation reflow without overflow at ${view.width}x${view.height}`,async({page})=>{
   await page.setViewportSize(view);await home(page);
-  await expect(page.getByRole('heading',{name:'No jobs yet',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'No projects yet',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Open / import',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Settings',exact:true})).toBeVisible();
   expect(await page.locator('body').innerText()).not.toContain('Flint');
@@ -30,7 +30,7 @@ for(const view of sizes)test(`Home and creation reflow without overflow at ${vie
   await back(page);
   await page.getByLabel('Actions for Portrait / a long working title for a small screen',{exact:true}).click();
   await page.getByRole('button',{name:'Rename',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Rename job',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Rename project',exact:true});
   const box=await dialog.boundingBox();expect(box!.width).toBeLessThanOrEqual(view.width-30);
   expect(box!.height).toBeLessThanOrEqual(view.height-30);
   await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
@@ -46,7 +46,7 @@ test('create, autosave, reload and reopen retain text, settings and truthful sta
   await back(page);
   const image=page.locator('.library-thumbnail img');await expect(image).toBeVisible();
   expect(await image.evaluate((el:HTMLImageElement)=>el.naturalWidth)).toBeGreaterThan(0);
-  await page.reload();await expect(page.getByRole('heading',{name:'Jobs',exact:true})).toBeVisible();
+  await page.reload();await expect(page.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Open Workshop edit',exact:true}).click();
   await page.locator('.track-name').first().click();
   await expect(page.locator('.right-panel textarea')).toHaveValue('A retained title');
@@ -59,13 +59,13 @@ test('rename, independent duplication, search, sorting and confirmed deletion us
   await page.getByLabel('Actions for Zulu copy',{exact:true}).click();await page.getByRole('button',{name:'Rename',exact:true}).click();
   await page.getByRole('dialog').getByLabel('Name',{exact:true}).fill('Alpha');
   await page.getByRole('dialog').getByRole('button',{name:'Save',exact:true}).click();
-  await page.getByLabel('Sort jobs',{exact:true}).selectOption('name');
+  await page.getByLabel('Sort projects',{exact:true}).selectOption('name');
   await expect(page.locator('.library-item-name').first()).toHaveText('Alpha');
-  await page.getByLabel('Sort jobs',{exact:true}).selectOption('oldest');
+  await page.getByLabel('Sort projects',{exact:true}).selectOption('oldest');
   await expect(page.locator('.library-item-name').first()).toHaveText('Zulu');
-  await page.getByLabel('Sort jobs',{exact:true}).selectOption('modified');
+  await page.getByLabel('Sort projects',{exact:true}).selectOption('modified');
   await expect(page.locator('.library-item-name').first()).toHaveText('Alpha');
-  await page.getByLabel('Search jobs',{exact:true}).fill('missing');await expect(page.getByText('No matching jobs',{exact:true})).toBeVisible();
+  await page.getByLabel('Search projects',{exact:true}).fill('missing');await expect(page.getByText('No matching projects',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Clear search',exact:true}).click();
   await page.getByLabel('Actions for Alpha',{exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).click();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('.library-item')).toHaveCount(2);
@@ -82,7 +82,7 @@ test('Settings persist defaults without modifying existing compositions',async({
   await page.getByRole('dialog').getByLabel('Frame rate',{exact:true}).selectOption('24');
   await page.getByRole('dialog').getByRole('button',{name:'Save',exact:true}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.reload();await expect(page.getByRole('button',{name:'New job',exact:true})).toBeEnabled();await create(page,'Vertical');
+  await page.reload();await expect(page.getByRole('button',{name:'New project',exact:true})).toBeEnabled();await create(page,'Vertical');
   await back(page);const saved=await entries(page);
   expect(saved.find(e=>e.document.name==='Original').document.width).toBe(1920);
   expect(saved.find(e=>e.document.name==='Vertical').document).toMatchObject({width:1080,height:1920,fps:24});
@@ -96,12 +96,12 @@ test('legacy autosave migrates once, including empty compositions, and deletion 
   });
   await home(page);await expect(page.getByRole('button',{name:'Open Legacy empty',exact:true})).toBeVisible();
   await page.getByLabel('Actions for Legacy empty',{exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).click();
-  await page.getByRole('button',{name:'Delete permanently',exact:true}).click();await expect(page.getByText('No jobs yet',{exact:true})).toBeVisible();await page.reload();
-  await expect(page.getByText('No jobs yet',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Delete permanently',exact:true}).click();await expect(page.getByText('No projects yet',{exact:true})).toBeVisible();await page.reload();
+  await expect(page.getByText('No projects yet',{exact:true})).toBeVisible();
 });
 test('valid import is a separate document; invalid imports leave the library intact',async({page})=>{
   await home(page);await importDocument(page,sceneMaskGlow);await back(page);
-  await page.getByLabel('Open job file',{exact:true}).setInputFiles({name:'broken.flint',mimeType:'application/json',buffer:Buffer.from('{"layers":"bad"}')});
+  await page.getByLabel('Open project file',{exact:true}).setInputFiles({name:'broken.flint',mimeType:'application/json',buffer:Buffer.from('{"layers":"bad"}')});
   await expect(page.getByRole('alert')).toContainText('Could not open file');
   expect((await entries(page)).length).toBe(1);
   await importDocument(page,{...sceneSpatial,name:'Second document'});await back(page);
@@ -139,15 +139,15 @@ test('unavailable IndexedDB is recoverable rather than a false empty library',as
     indexedDB.open=()=>{throw new DOMException('Disabled for test','SecurityError')};
   });
   await page.goto('/');await expect(page.getByRole('alert')).toContainText('Local library unavailable');
-  await expect(page.getByRole('button',{name:'New job',exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'New project',exact:true})).toBeDisabled();
   await page.evaluate(()=>(window as any).restoreOpen());await page.getByRole('button',{name:'Retry library',exact:true}).click();
-  await expect(page.getByRole('button',{name:'New job',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'New project',exact:true})).toBeEnabled();
 });
 test('library keyboard focus and reduced motion use shared accessible states',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});await home(page);
-  const createButton=page.getByRole('button',{name:'New job',exact:true});await createButton.focus();
+  const createButton=page.getByRole('button',{name:'New project',exact:true});await createButton.focus();
   expect(await createButton.evaluate(el=>getComputedStyle(el).outlineWidth)).toBe('2px');
-  await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'New job',exact:true})).toBeVisible();
+  await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'New project',exact:true})).toBeVisible();
   await page.keyboard.press('Tab');
   expect(await page.getByRole('dialog').evaluate(el=>el.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');await expect(createButton).toBeFocused();
@@ -164,7 +164,7 @@ test('navigation never discards edits made while a local transaction is completi
       return tx;
     };
   });
-  await page.getByRole('button',{name:'Back to jobs',exact:true}).click();
+  await page.getByRole('button',{name:'Back to projects',exact:true}).click();
   await page.getByLabel('Composition name',{exact:true}).fill('Latest during save');
   await expect(page.locator('.save-status')).toHaveText('Saved locally');
   await expect(page.locator('.library-home')).toHaveCount(0);

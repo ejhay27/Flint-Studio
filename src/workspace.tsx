@@ -355,7 +355,7 @@ const exportBusy=exporting||readingExportFrame||rendering;
 const fileKind=(k:Kind)=>k==='video'?Video:k==='image'?Image:k==='audio'?Music:k==='text'?Type:k==='shape'?Shapes:k==='camera'?Camera:k==='particle'?Sparkles:k==='adjustment'?Settings:k==='group'?Layers:Move;
 const flatPreview:boolean=!webglOk;
 return <div className="app" data-layout={layout}><header className="topbar" inert={layout==='phone'&&(leftOpen||rightOpen)}>
-<button className="home-button" aria-label="Back to jobs" title="Back to jobs" disabled={exportBusy} onClick={()=>{setPlaying(false);void onHome()}}><ArrowLeft size={18}/></button>
+<button className="home-button" aria-label="Back to projects" title="Back to projects" disabled={exportBusy} onClick={()=>{setPlaying(false);void onHome()}}><ArrowLeft size={18}/></button>
 <details className="file-menu" onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}><summary aria-label="File actions" title="File actions"><Menu size={18}/></summary><div className="file-menu-items">
 <button onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');document.getElementById('projectOpen')?.click()}}><FolderOpen size={16}/>Open</button>
 <button onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');saveFile()}}><Save size={16}/>Save</button>

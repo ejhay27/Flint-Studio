@@ -12,7 +12,7 @@ The original v1 mask/nested/transition normalization is reused. Library autosave
 
 ## Storage and recovery contracts
 
-- IndexedDB flint-library v1 owns jobs and settings. UI commits are acknowledged on transaction completion, never merely on put(). Failed/unavailable storage remains visible and retryable. Writes are serialized; beforeunload guards a dirty draft.
+- IndexedDB flint-library v1 owns library records and settings. UI commits are acknowledged on transaction completion, never merely on put(). Failed/unavailable storage remains visible and retryable. Writes are serialized; beforeunload guards a dirty draft.
 - JPEG previews come from the actual rendered composition at the last edited view, max320px per side. Not-yet-decoded or tainted/unavailable captures do not invent an image.
 - .flint files still reference external/session media; no portable archive, binary migration, cloud sync or automatic media embedding is claimed. Expired blob sources and absent source fields are checked on open; cached audio may recover locally. Remote/CORS reachability is not automatically diagnosed.
 - Missing media can be relinked by type. The same source reference is updated in nested/duplicated layers without deleting timing, masks, keys, effects or trims. Relinking is undoable; audio replacement uses a new cache id. No-source recovery changes only the targeted layer.

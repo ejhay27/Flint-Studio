@@ -4,7 +4,7 @@ import { sceneMaskGlow, encodeScene } from './scenes';
 // Focused contracts from the Phase 4A control inventory, not exhaustive pixel parity.
 async function boot(page: Page, scene?: unknown) {
   await page.goto(scene ? `/?project=${encodeScene(scene)}` : '/');
-  if(!scene){await page.getByRole('button',{name:'New job',exact:true}).click();await page.getByRole('button',{name:'Create job',exact:true}).click()}
+  if(!scene){await page.getByRole('button',{name:'New project',exact:true}).click();await page.getByRole('button',{name:'Create project',exact:true}).click()}
   await expect(page.locator('canvas.spatial-live')).toBeVisible();
 }
 
@@ -70,7 +70,7 @@ test('version 1 save/open retains masks, effects, keys, nested and transition me
   await page.locator('#projectOpen').setInputFiles({
     name: 'preservation.flint', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(before)),
   });
-  await expect(page.locator('.library-notice')).toHaveText('Job opened');
+  await expect(page.locator('.library-notice')).toHaveText('Project opened');
   const after = await saved(page);
   for (const field of ['effects', 'keys', 'compLayers', 'cornerPin', 'audioKeys'])
     expect(after.layers[0][field]).toEqual(before.layers[0][field]);

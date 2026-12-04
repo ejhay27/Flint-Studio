@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 export type WorkspaceLayout = 'phone' | 'tablet' | 'desktop';
 export const layoutForWidth = (width: number): WorkspaceLayout =>
@@ -15,7 +15,8 @@ export function useWorkspaceShell() {
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  useEffect(() => {
+  // Reset shell defaults before the arrangement hook applies its preset, before paint.
+  useLayoutEffect(() => {
     setLeft(layout !== 'phone');
     setRight(layout === 'desktop');
   }, [layout]);

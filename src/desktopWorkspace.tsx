@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 import type {WorkspaceLayout} from './workspaceShell';
 
 export type Preset = 'Essentials'|'Studio'|'Motion';
@@ -42,8 +42,9 @@ export function useWorkspaceArrangement(layout:WorkspaceLayout,left:(v:boolean)=
   useEffect(()=>{
     try{localStorage.setItem(key,JSON.stringify(settings))}catch{/* Storage may be disabled. */}
   },[settings]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(layout==='phone')return;
+    // Apply panel visibility before the preset is painted or a following shortcut runs.
     // Presets change arrangement, never documents, selection or feature availability.
     if(settings.preset==='Motion'){left(false);right(true)}
     else {right(layout==='desktop'&&settings.preset==='Studio');left(true)}

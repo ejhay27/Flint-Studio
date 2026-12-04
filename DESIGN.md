@@ -120,3 +120,7 @@ Ctrl+Alt+B/I toggles panels outside editable fields. Existing real Graph editor,
 Keyframes and type-aware Properties get direct contextual entry paths.
 No free-floating window docking, new editing modes, engine controls or features
 are advertised. Full preservation paths and directive text:docs/phase4a-m5.md.
+
+
+## Phase 4A M6 — Timeline working surface
+Retain M2–M5 tokens and restrained chrome. Both clip edges use the existing signal color; named row controls and shared snap state replace inert/fake state. The phone header remains 72px, rows 52px; tablet/desktop rows are 48px. Timeline Edit exposes real ripple-delete, marker and reorder actions; phone uses its existing Tools sheet. No decorative branding or new icon family. The track/header subtree is memoized and viewport-virtualized; playback moves only its playhead. See docs/phase4a-m6.md for preservation, source-frame units, measured fixture and explicit reliability limits.

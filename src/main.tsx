@@ -3,3 +3,5 @@ import React from 'react';import{createRoot}from'react-dom/client';import App fr
 import './mobile.css';
 
 import './desktop.css';
+
+import './timeline.css';

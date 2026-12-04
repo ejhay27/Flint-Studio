@@ -37,7 +37,7 @@ export function useWorkspaceShell() {
     const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
       'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]'
     )).filter(el => el.getClientRects().length > 0);
-    const frame = requestAnimationFrame(() => (focusable()[0] || panel).focus());
+    const frame = requestAnimationFrame(() => (panel.querySelector<HTMLElement>('[aria-label="Close browser"], [aria-label="Close inspector"]') || focusable()[0] || panel).focus());
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();

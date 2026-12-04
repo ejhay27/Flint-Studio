@@ -31,7 +31,7 @@ Value contrast carries hierarchy; warm-neutral action/focus is reserved for cont
 
 ## Responsive shell contracts
 
-- **Below 700px:** composition/preview/timeline remain the main surface. Browser and Inspector are exclusive side drawers with focus containment, Escape/close dismissal, opener focus restoration and inert background editing controls.
+- **Below 700px:** composition/preview/timeline remain the main surface. Browser and Inspector are exclusive expandable bottom sheets (Milestone 4) with focus containment, Escape/close dismissal, opener focus restoration and inert background editing controls.
 - **700–1199px:** one 280px dock at a time; switching Browser/Inspector never compresses the preview between two panels.
 - **1200px and wider:** independent 264px Browser and 288px Inspector docks.
 - Resize reconciles panel defaults at shell boundaries without replacing composition state. This is not workspace preset persistence.
@@ -41,9 +41,9 @@ Value contrast carries hierarchy; warm-neutral action/focus is reserved for cont
 
 Browser retains Project/Effects/Fonts/Transitions/Assets. Inspector contents and every editing handler stay in place. Floating reopen buttons and phone Media/Edit actions map to persistent named switches. Phone Add maps to the existing timeline Add element; duplicate mobile Play maps to the existing transport. Open/Save remain direct on larger screens and available through the now-functional File actions disclosure on all screens. Diagnostics gains a real menu path; its existing shortcut remains.
 
-Removed only nonfunctional furniture: permanent wordmark, unconditional SAVED badge and Fit preview button with no handler. Actual fit behavior is now container/aspect-ratio based. This does not introduce independent preview zoom/pan.
+Removed only nonfunctional furniture: permanent wordmark, unconditional SAVED badge and Fit preview button with no handler. Actual fit behavior is now container/aspect-ratio based. Milestone 4 adds view-only phone preview zoom/pan without changing composition/export dimensions.
 
-Bottom-sheet editing, tablet/desktop workspace presets, panel resizing/docking, timeline reconstruction and advanced rendering fixes remain later milestones. Known inert lock/snap and Trace limitations remain documented rather than silently presented as fixed.
+Phone bottom-sheet editing is implemented in Milestone 4. Tablet/desktop workspace presets, free-form panel resizing/docking, deep timeline reconstruction and advanced rendering fixes remain later milestones. Known inert lock/snap and Trace limitations remain documented rather than silently presented as fixed.
 
 
 ## Home / local library (Milestone 3)
@@ -55,3 +55,33 @@ Continue the editing-bay direction rather than introducing a dashboard, sidebar,
 Home uses existing charcoal/type/action tokens:20px title,14px item/section names,13px controls,12px metadata,4px rhythm,20px phone margins,24px column gaps. One phone column, two portrait-tablet columns and fluid wider grids. Previews are actual last-rendered app frames (max320px JPEG), not illustrations or generic thumbnail art. Missing/not-yet-decoded frames remain explicitly unavailable. Image/video readiness invalidates the existing preview once, so thumbnails do not freeze on an undecoded black texture.
 
 Primary phone actions, menu targets and form fields have44px hit areas. Native modal focus containment is paired with explicit opener restoration and StrictMode-safe close handling. Status names the boundary: Unsaved changes / Saving locally / Saved locally / Not saved. A local commit is not a portable media package or cloud backup.
+
+
+## Phone workspace (Milestone 4)
+
+Operating order is back/name/history/export/overflow → local-save and media state →
+composition → single frame-step/play transport → multitrack timeline → contextual
+bottom tools. Continue the charcoal editing-bay system; no new palette, font,
+identity block or decorative component family.
+
+Phone layout candidates considered: compressed side docks; full-screen tool pages;
+preview-preserving bottom sheets. Choose the last: it preserves spatial orientation
+and the complete existing Inspector rather than building a reduced subset. Native
+HIG-style touch/focus states and Final Cut-style preview priority remain the
+reference principles, not copied screens or claims of a new live-site audit.
+
+`mobile.css` owns phone-only overrides: 44px primary hit targets; 52px clip rows and
+bottom controls; 72px track headers; 68dvh sheets expandable to 88dvh; 4/8/12px
+spacing; existing neutral surfaces, square clips and Lucide icons. Horizontal tool
+rows scroll deliberately. Three transport actions remain visible; Start/End and
+key/clip navigation move to Timeline tools.
+
+`mobileWorkspace.tsx` separates gesture intent from rendering. Preview pinch/pan
+is view-only. Timeline pan/pinch/cancel does not edit; a move/tail trim/transition
+resize commits once on release. Touch-release activation is de-duplicated against
+native compatibility clicks, including clicks retargeted behind a newly opened
+sheet. Original mouse, native field and keyboard paths remain.
+
+See `docs/phase4a-m4.md` for the preservation map and explicit tail-trim, global
+lock, retiming, thumbnail and physical-device limits. M5 owns tablet/laptop
+arrangements and presets; M6 owns deep timeline work.

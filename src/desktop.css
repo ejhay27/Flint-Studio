@@ -12,7 +12,7 @@
   .left-panel>.panel-head,.left-panel>.tabs,.left-panel>.project-settings,.left-panel>.bottom-import { flex-shrink:0; }
   .editor { flex:1; min-width:0; min-height:0; }
   .left-panel .tabs { overflow-x:auto; }
-  .left-panel .tabs button { flex:none; }
+  .left-panel .tabs button { flex:none; min-width:0; padding:0 7px; font-size:11px; }
   .timeline-panel { height:var(--timeline-height); min-height:210px; }
   .workspace-divider { display:block; flex:none; position:relative; background:var(--surface-base); touch-action:none; user-select:none; z-index:3; }
   .workspace-divider::after { content:''; position:absolute; background:var(--line); }
@@ -48,6 +48,10 @@
   .left-panel .panel-head,.right-panel .panel-head { min-height:36px; height:36px; }
   .left-panel .tabs { min-height:36px; height:36px; }
   .left-panel .project-media-list,.left-panel .asset-list { overflow:auto; }
+  .left-panel .setting-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .left-panel .project-settings { padding:8px 12px; }
+  .left-panel .project-settings .section-label { margin-bottom:4px; }
+  .left-panel .project-settings .wide-btn { margin-top:8px; }
   .desktop-context { padding:2px 8px; }
   .desktop-context>span { max-width:100px; }
   .workspace-presets { margin-left:0; gap:4px; }
@@ -60,6 +64,8 @@
 @media(min-width:700px) and (pointer:coarse) {
   .workspace-nav,.desktop-context { min-height:48px; }
   .workspace-nav button,.workspace-presets select,.desktop-context button,.panel-head button { min-height:44px; }
+  .top-actions button { min-height:44px; min-width:44px; }
+  .panel-head,.left-panel .tabs { min-height:44px; height:44px; }
   .divider-x { width:16px; }
   .divider-x::after { left:7px; }
   .divider-y { height:16px; }

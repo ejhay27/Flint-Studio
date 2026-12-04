@@ -78,6 +78,24 @@ for(const preset of ['Essentials','Studio','Motion'])test(`${preset} persists an
   expect((await download).suggestedFilename()).toMatch(/\.flint$/);
 });
 
+test('the existing graph still edits real keyframe values from its contextual entry',async({page})=>{
+  await boot(page);await page.locator('.track-name').first().click();
+  await page.getByRole('button',{name:'Properties',exact:true}).click();
+  await page.getByRole('button',{name:'Add keyframe at playhead',exact:true}).click();
+  await page.getByTitle('Next frame',{exact:true}).click();
+  await page.getByLabel('X',{exact:true}).fill('1000');
+  await page.getByRole('button',{name:'Add keyframe at playhead',exact:true}).click();
+  await page.getByRole('button',{name:'Graph editor',exact:true}).click();
+  await page.locator('.graph-controls select').first().selectOption('x');
+  const point=page.locator('.graph-point').last();await point.scrollIntoViewIfNeeded();
+  const before=await page.locator('.key-row').last().innerText(),b=(await point.boundingBox())!;
+  await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+  await page.mouse.move(b.x+b.width/2,b.y+b.height/2+12);await page.mouse.up();
+  await expect(page.locator('.key-row').last()).not.toHaveText(before);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.locator('.key-row').last()).toHaveText(before);
+});
+
 test('keyboard sizing, cancellation, reset and persistence do not enter edit history',async({page})=>{
   await boot(page);
   const sep=page.getByRole('separator',{name:'Resize browser'});

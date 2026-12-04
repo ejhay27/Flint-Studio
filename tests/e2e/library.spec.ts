@@ -42,6 +42,21 @@ async function downloadJson(page:Page){
  const chunks:Buffer[]=[];for await(const c of await(await pending).createReadStream())chunks.push(c as Buffer);
  return JSON.parse(Buffer.concat(chunks).toString());
 }
+test('new procedural and lens operations obey noncommuting stack order and disabling',async({page})=>{
+ const checker=createEffect('checker-pattern'),bulge=createEffect('bulge');
+ const render=async(effects:any[])=>{
+  await page.goto('/?project='+encodeScene(libraryScene(effects)));
+  await expect(page.locator('canvas.spatial-live')).toBeVisible();await page.waitForTimeout(400);
+  return page.locator('canvas.spatial-live').evaluate((c:HTMLCanvasElement)=>{
+   const t=document.createElement('canvas');t.width=96;t.height=54;const g=t.getContext('2d')!;
+   g.drawImage(c,0,0,96,54);return Array.from(g.getImageData(0,0,96,54).data);
+  });
+ };
+ const difference=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)/a.length;
+ expect(difference(await render([checker,bulge]),await render([bulge,checker]))).toBeGreaterThan(.1);
+ checker.enabled=false;
+ expect(difference(await render([checker,bulge]),await render([bulge]))).toBeLessThan(.1);
+});
 test('new sampling/color stack retains its preview in actual current-frame PNG export',async({page})=>{
  const effects=[createEffect('color-tint'),createEffect('swirl'),createEffect('vignette')];
  await page.goto('/?project='+encodeScene(libraryScene(effects)));await expect(page.locator('canvas.spatial-live')).toBeVisible();await page.waitForTimeout(500);

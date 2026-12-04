@@ -30,6 +30,7 @@ keep a separate tap/resize intent. No document-level gesture listeners survive.
 | Every existing Add kind and all shape types | Timeline + → unchanged Add popover |
 | General audio/text/effects/transitions | Unselected bottom row; Media remains available when selected |
 | Transform, timing, shape, text, audio, particles, cameras, parenting, nesting, masks/mattes/pins, effects and graph | Edit → original conditional Inspector, scrollable and expandable |
+| Selected text / shape / audio quick controls | Context row jumps directly to Typography / Vector shape / Audio; audio offers Fades, not unsupported audio effects |
 | Visibility, lock metadata, audio mute/solo | Original Inspector, rather than tiny permanent track buttons |
 | Group/ungroup, key/clip navigation, start/end, beat display/snap | Overflow → Timeline tools (also Browser → Tools) |
 | Multi-select and layer order | Edit sheet actions; grouping and Boolean paths retain original handlers |

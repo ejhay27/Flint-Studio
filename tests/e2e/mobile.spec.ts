@@ -213,3 +213,18 @@ test('phone track and tail-trim targets also work with an external keyboard',asy
   await page.getByRole('button',{name:'Undo',exact:true}).tap();
   expect((await save(page)).layers[0].duration).toBe(90);
 });
+
+test('audio context opens real volume/fade controls instead of advertising unsupported effects',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(`/?project=${encodeScene({...scene,layers:[{...scene.layers[0],kind:'audio',name:'Sound bed',fadeIn:0,fadeOut:0,pan:0}]})}`);
+  await page.locator('.track-name').first().tap();
+  await expect(page.locator('.phone-context').getByRole('button',{name:'Effects',exact:true})).toHaveCount(0);
+  await page.locator('.phone-context').getByRole('button',{name:'Audio',exact:true}).tap();
+  const volume=page.getByLabel('Volume',{exact:true});
+  await expect(volume).toBeInViewport();
+  await volume.focus();await page.keyboard.press('ArrowLeft');
+  await page.getByLabel('Fade in',{exact:true}).fill('5');
+  await page.getByRole('button',{name:'Mute',exact:true}).tap();
+  await page.getByRole('button',{name:'Close inspector',exact:true}).tap();
+  expect((await save(page)).layers[0]).toMatchObject({volume:.99,fadeIn:5,muted:true});
+});

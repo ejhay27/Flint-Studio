@@ -364,3 +364,39 @@ export function encodeWav(buffer: AudioBuffer): Blob {
   }
   return new Blob([view.buffer], { type: 'audio/wav' });
 }
+
+/** Render a bounded sample window of the existing timeline audio mix.
+ * Preserve the original clip automation grid across window boundaries. */
+export async function renderMixdownWindow(layers:MixLayer[],buffers:Map<string,AudioBuffer>,fps:number,startSample:number,sampleCount:number,sampleRate=48000):Promise<AudioBuffer>{
+ if(!Number.isInteger(startSample)||startSample<0||!Number.isInteger(sampleCount)||sampleCount<1||sampleCount>sampleRate*10)throw Error('Invalid audio mix window');
+ const context=new OfflineAudioContext(2,sampleCount,sampleRate);
+ const start=startSample/sampleRate,end=(startSample+sampleCount)/sampleRate;
+ for(const layer of layers){
+  const buffer=buffers.get(layer.id);if(!buffer||layer.muted||layer.visible===false)continue;
+  const clipStart=Math.max(0,layer.start/fps),sourceOffset=Math.max(0,(layer.audioOffset||0)/fps);
+  const length=Math.max(0,Math.min(layer.duration/fps,buffer.duration-sourceOffset));
+  const lo=Math.max(start,clipStart),hi=Math.min(end,clipStart+length);if(hi<=lo)continue;
+  const source=context.createBufferSource();source.buffer=buffer;
+  const gain=context.createGain(),pan=context.createStereoPanner();source.connect(gain);gain.connect(pan);pan.connect(context.destination);
+  const steps=Math.max(2,Math.min(900,Math.ceil(length*24)));
+  const interval=length/steps;
+  const at=(i:number)=>layer.start+i*interval*fps;
+  const schedule=(param:AudioParam,fn:(l:MixLayer,f:number)=>number)=>{
+   const sample=(sec:number)=>{const t=Math.max(0,Math.min(steps,(sec-clipStart)/interval)),i=Math.floor(t),j=Math.min(steps,i+1),v=fn(layer,at(i));return v+(fn(layer,at(j))-v)*(t-i)};
+   param.setValueAtTime(sample(lo),lo-start);
+   for(let i=Math.max(1,Math.ceil((lo-clipStart)/interval));i<steps;i++){const sec=clipStart+i*interval;if(sec<=lo)continue;if(sec>=hi)break;param.linearRampToValueAtTime(fn(layer,at(i)),sec-start)}
+   param.linearRampToValueAtTime(sample(hi),hi-start);
+  };
+  schedule(gain.gain,audioGainAt);schedule(pan.pan,audioPanAt);
+  source.start(lo-start,sourceOffset+lo-clipStart,hi-lo);
+ }
+ return context.startRendering();
+}
+/** Stereo signed PCM16 little endian; no full-length WAV allocation. */
+export function pcm16Stereo(buffer:{numberOfChannels:number;length:number;getChannelData:(c:number)=>Float32Array},start=0,count=buffer.length-start){
+ if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<0||start+count>buffer.length||buffer.numberOfChannels<1)throw Error('Invalid PCM slice');
+ const left=buffer.getChannelData(0),right=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1));
+ const bytes=new Uint8Array(count*4),view=new DataView(bytes.buffer);
+ for(let i=0;i<count;i++)for(let c=0;c<2;c++){const raw=(c?right:left)[start+i],v=Number.isFinite(raw)?Math.max(-1,Math.min(1,raw)):0;view.setInt16(i*4+c*2,Math.round(v*(v<0?32768:32767)),true)}
+ return bytes;
+}

@@ -118,7 +118,15 @@ public final class MainActivity extends Activity {
                 chooser=callback;
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
+                ArrayList<String> types=new ArrayList<>();
+                for(String accept:params.getAcceptTypes())if(accept!=null)for(String part:accept.split(",")){
+                    String mime=part.trim();
+                    if(mime.matches("[a-zA-Z0-9!#intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);^_.+-]+/([a-zA-Z0-9!#intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);^_.+-]+|\\*)")&&!types.contains(mime))types.add(mime);
+                }
+                intent.setType(types.size()==1?types.get(0):"*/*");
+                if(types.size()>1)intent.putExtra(Intent.EXTRA_MIME_TYPES,types.toArray(new String[0]));
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try{startActivityForResult(intent,PICK_FILES);}catch(Exception e){chooser.onReceiveValue(null);chooser=null;}
@@ -223,10 +231,13 @@ public final class MainActivity extends Activity {
             if(cb==null)return;
             ArrayList<Uri> uris=new ArrayList<>();
             if(result==RESULT_OK&&data!=null){
-                if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());
-                else if(data.getData()!=null)uris.add(data.getData());
+                if(data.getClipData()!=null)for(int i=0;i<Math.min(32,data.getClipData().getItemCount());i++){
+                    Uri uri=data.getClipData().getItemAt(i).getUri();
+                    if(uri!=null&&"content".equals(uri.getScheme()))uris.add(uri);
+                }
+                else if(data.getData()!=null&&"content".equals(data.getData().getScheme()))uris.add(data.getData());
             }
-            cb.onReceiveValue(uris.isEmpty()?null:uris.toArray(new Uri[0]));
+            try{cb.onReceiveValue(uris.isEmpty()?null:uris.toArray(new Uri[0]));}catch(RuntimeException e){android.util.Log.e("FlintImport","WebView file chooser callback failed",e);Toast.makeText(this,"Could not open selected media. Please try again.",Toast.LENGTH_LONG).show();}
         }else if(request==SAVE_FILE){
             SaveSession s=save;if(s==null)return;
             Uri uri=result==RESULT_OK&&data!=null?data.getData():null;

@@ -178,3 +178,7 @@ button:disabled{opacity:.45}
  .transform-graph svg{height:180px}
  .graph-key-nav button{min-height:44px}
 }
+
+/* Keep the inspector reachable without scrolling the primary phone toolbar. */
+@media(max-width:699px){.phone-context button{flex:1 1 0;min-width:44px;padding-left:1px;padding-right:1px}.phone-context button:last-child{position:sticky;right:0;background:var(--surface-base)}}
+@media(max-width:380px){.phone-context button{font-size:10px}}

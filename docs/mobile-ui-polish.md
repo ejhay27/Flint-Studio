@@ -124,3 +124,23 @@ processing is local; no AI. Android explicit analysis retains the 120-second
 source-duration safeguard. Filters are approximate, not isolated instrument
 stems or guaranteed detection of every musical hit. Synthetic regression tests
 were added; latest build and real music validation remain pending.
+
+## Regression triage after Auto Beat
+
+At head 9358b783, CI passed 212/212 unit tests (including the synthetic
+Auto Beat tests), Rust native Linux/Windows checks and WASM. The Android
+build failed resolving Kotlin stdlib-jdk8 1.9.20, after unit and WASM tests
+passed; emulator was skipped. The mobile suite passed 20/21; full browser
+suite passed 113/148. A large group of failures were duplicate Properties
+accessible labels or changed graph/browser integration selectors. Manual
+cutout was hidden in the collapsed mask section and the audio inspector's
+labels had changed. This pass disambiguates browser actions, restores
+scroll-region and graph/transition integration classes, exposes manual
+cutout directly, preserves audio labels and updates the tests for explicit
+mask editing and scroll-to-volume. No assertion thresholds for rendering
+or export were relaxed. The Android workflow retries remote dependency
+resolution once and captures logs; the focused suite now also exercises
+tablet arrangements, editing transactions, camera and effect controls.
+Actual rendering/export failures (effect distinctness, video cutout pixels,
+and offline WebM download timeout) remain open. These fixes require fresh
+CI. No physical Android test has confirmed the original import crash.

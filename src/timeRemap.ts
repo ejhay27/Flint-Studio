@@ -1,14 +1,15 @@
+import type {FlowQuality} from './opticalFlow';
 /** Explicit source-time keys, in composition-frame units. Each key is absolute
  * source time, and output keys are relative to the untrimmed clip clock. */
 export type TimeKey={frame:number;source:number;easing:'linear'|'smooth'|'hold'};
-export type TimeRemap={keys:TimeKey[];sampling:'nearest'|'blend';sourceFps:number};
+export type TimeRemap={keys:TimeKey[];sampling:'nearest'|'blend'|'flow';sourceFps:number;flowQuality?:FlowQuality};
 export const MAX_TIME_KEYS=128;
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 export function normalizeTimeRemap(v:unknown):TimeRemap|undefined{
  if(!v||typeof v!=='object')return undefined;const p=v as Partial<TimeRemap>,map=new Map<number,TimeKey>();
  if(Array.isArray(p.keys))for(const k of p.keys.slice(0,MAX_TIME_KEYS))if(k&&Number.isFinite(k.frame)&&Number.isFinite(k.source))map.set(clamp(k.frame,0,1e8),{frame:clamp(k.frame,0,1e8),source:clamp(k.source,0,1e9),easing:k.easing==='hold'||k.easing==='smooth'?k.easing:'linear'});
  if(!map.size)return undefined;
- return {keys:[...map.values()].sort((a,b)=>a.frame-b.frame),sampling:p.sampling==='blend'?'blend':'nearest',sourceFps:typeof p.sourceFps==='number'&&Number.isFinite(p.sourceFps)?clamp(p.sourceFps,1,240):30};
+ return {keys:[...map.values()].sort((a,b)=>a.frame-b.frame),sampling:p.sampling==='flow'?'flow':p.sampling==='blend'?'blend':'nearest',...(p.sampling==='flow'?{flowQuality:p.flowQuality==='fast'||p.flowQuality==='high'?p.flowQuality:'balanced' as const}:{}),sourceFps:typeof p.sourceFps==='number'&&Number.isFinite(p.sourceFps)?clamp(p.sourceFps,1,240):30};
 }
 export function remapSource(t:TimeRemap,frame:number):number{
  const keys=t.keys;if(frame<=keys[0].frame)return keys[0].source;const last=keys[keys.length-1];if(frame>=last.frame)return last.source;

@@ -1,3 +1,4 @@
+import {interpolateVideoCanvases} from './opticalFlow';
 import {blendSamples} from './timeRemap';
 import {videoSourceFrame,type SpeedRamp} from './retiming';
 /**
@@ -351,7 +352,7 @@ export async function snapshotMediaForFrame(
     }
     const provider = VideoFrameProvider.for(entry.provider);
     const sampling=entry.clip.speedRamp?.remap;
-    const blend=sampling?.sampling==='blend'?blendSamples(time,sampling.sourceFps,entry.clip.sourceDuration??Infinity):undefined;
+    const blend=sampling&&sampling.sampling!=='nearest'?blendSamples(time,sampling.sourceFps,entry.clip.sourceDuration??Infinity):undefined;
     if(blend&&blend.mix>0){
       const w=entry.provider.videoWidth||0,h=entry.provider.videoHeight||0;
       // Two full-resolution canvases are avoided: blend the second decode directly into the first snapshot.
@@ -360,7 +361,13 @@ export async function snapshotMediaForFrame(
         const snapshot=a.exact?captureSnapshot(entry.provider as unknown as CanvasImageSource,w,h,time):null;
         if(snapshot){
           const b=await provider.frameAt(blend.b),ctx=snapshot.canvas.getContext('2d');
-          if(b.exact&&ctx){ctx.globalAlpha=blend.mix;ctx.drawImage(entry.provider as unknown as CanvasImageSource,0,0,w,h);ctx.globalAlpha=1;snapshots.push({id:entry.id,snapshot,time});continue}
+          if(b.exact&&ctx){
+            const source=entry.provider as unknown as CanvasImageSource;
+            if(sampling?.sampling==='flow'){
+              if(!interpolateVideoCanvases(snapshot.canvas,source,blend.mix,sampling.flowQuality||'balanced')&&blend.mix>=.5){ctx.clearRect(0,0,w,h);ctx.drawImage(source,0,0,w,h)}
+            }else{ctx.globalAlpha=blend.mix;ctx.drawImage(source,0,0,w,h);ctx.globalAlpha=1}
+            snapshots.push({id:entry.id,snapshot,time});continue
+          }
           snapshot.canvas.width=snapshot.canvas.height=1;
         }
       }

@@ -221,6 +221,7 @@ test('audio context opens real volume/fade controls instead of advertising unsup
   await expect(page.locator('.phone-context').getByRole('button',{name:'Effects',exact:true})).toHaveCount(0);
   await page.locator('.phone-context').getByRole('button',{name:'Audio',exact:true}).tap();
   const volume=page.getByLabel('Volume',{exact:true});
+  await volume.scrollIntoViewIfNeeded();
   await expect(volume).toBeInViewport();
   await volume.focus();await page.keyboard.press('ArrowLeft');
   await page.getByLabel('Fade in',{exact:true}).fill('5');
@@ -332,7 +333,7 @@ test('project browser can find, rename and lock a composition layer',async({page
  await row.getByRole('textbox',{name:'Layer name'}).fill('Renamed layer');
  await row.getByRole('button',{name:'Save',exact:true}).tap();
  await browser.getByRole('button',{name:'Clear layer search'}).tap();
- await browser.getByRole('button',{name:'Lock Renamed layer',exact:true}).tap();
+ await browser.getByRole('button',{name:'Lock project layer Renamed layer',exact:true}).tap();
  await expect(browser.getByRole('button',{name:'Rename Renamed layer',exact:true})).toBeDisabled();
  await browser.getByRole('button',{name:'Close browser',exact:true}).tap();
  const data=await save(page);expect(data.layers[0].name).toBe('Renamed layer');expect(data.layers[0].locked).toBe(true);

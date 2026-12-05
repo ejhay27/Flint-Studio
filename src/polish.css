@@ -282,3 +282,36 @@ button:disabled{opacity:.45}
  .media-browser-tools .search{min-height:44px}
  .transition-result{min-height:62px}
 }
+
+/* Text tools and explicit on-canvas mask editing. */
+.text-content-label{display:grid;gap:6px;font-size:12px;font-weight:550;color:var(--text-secondary)}
+.text-content-label textarea{box-sizing:border-box;width:100%;min-height:96px;resize:vertical;padding:10px;font-family:var(--font-ui);font-size:15px;line-height:1.5;background:var(--surface-base);color:var(--text);border:1px solid var(--line)}
+.text-property-heading{font-size:11px;font-weight:650;color:var(--text-secondary);margin:16px 0 8px;padding-top:10px;border-top:1px solid var(--line)}
+.font-select-row{display:flex;flex-wrap:wrap;gap:4px}
+.font-select-row input{flex:1 1 120px;min-width:0;padding:6px 8px}
+.font-select-row button{background:var(--surface-control);min-height:36px;padding:6px 9px}
+.text-style-row button[aria-pressed=true]{background:var(--signal);color:var(--signal-ink)}
+.mask-add{width:100%;min-height:38px;margin:4px 0 8px}
+.mask-list{display:grid;gap:4px}
+.mask-row{display:flex;align-items:center;flex-wrap:wrap;padding:5px;gap:4px;border:1px solid var(--line)}
+.mask-row.active{border-color:#e1d5bd85;background:var(--surface-control)}
+.mask-row .mask-name{flex:1 1 90px;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mask-row>button{min-width:36px;min-height:36px}
+.mask-row select{min-width:0;min-height:36px}
+.mask-title input{min-width:0}
+.mask-edit-action:not(:disabled){background:var(--signal);color:var(--signal-ink);font-weight:650}
+.canvas-edit-bar{position:absolute;z-index:12;left:8px;right:8px;top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;background:var(--surface-panel);border:1px solid var(--line);border-radius:7px}
+.canvas-edit-bar>span{display:grid;gap:3px;min-width:0}
+.canvas-edit-bar strong{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.canvas-edit-bar small{color:var(--text-secondary);font-size:11px}
+.canvas-edit-bar button{flex:none;min-height:36px;padding:4px 15px;background:var(--signal);color:var(--signal-ink);font-weight:650}
+.preview-wrap:has(.canvas-edit-bar){padding-top:64px}
+@media(max-width:699px){
+ .font-select-row input,.font-select-row button,.mask-add,.mask-row>button,.mask-row select,.mask-edit-action,.canvas-edit-bar button{min-height:44px}
+ .mask-row>button{min-width:44px}
+ .mask-row .mask-name{flex:1 1 calc(100% - 58px)}
+ .mask-row select{flex:1}
+ .text-content-label textarea{font-size:16px}
+ .text-style-row button,.text-style-row select{min-height:44px}
+}
+@media(max-height:500px) and (orientation:landscape){.preview-wrap:has(.canvas-edit-bar){padding-top:52px}.canvas-edit-bar small{display:none}}

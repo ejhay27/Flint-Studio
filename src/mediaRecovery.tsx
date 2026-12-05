@@ -25,7 +25,7 @@ export default function MediaRecovery({project,onReplace}:{project:Project;onRep
     <button className="missing-media-trigger" onClick={()=>setOpen(true)}><AlertTriangle size={15}/>{missing.length} missing media</button>
     {open&&<Dialog title="Missing media" onClose={()=>setOpen(false)}>
       <p>These sources are unavailable. Choose the original files to restore them. Timing, effects and keyframes are kept.</p>
-      <p className="library-muted">.flint files contain references, not bundled media. Audio may recover from this browser’s cache.</p>
+      <p className="library-muted">.flint documents reference media. Use a portable .flintpack to transfer the original media with your project.</p>
       {error&&<p role="alert">{error}</p>}
       <ul className="recovery-list">{missing.map(l=><li key={l.id}><span>{l.fileName||l.name}<small>{l.kind}</small></span><label className="library-file-button"><FolderOpen size={16}/>{busy===l.id?'Relinking…':'Relink'}<input aria-label={`Relink ${l.fileName||l.name}`} disabled={!!busy} type="file" accept={`${l.kind}/*`} onChange={async e=>{
         const f=e.target.files?.[0];e.target.value='';if(!f)return;

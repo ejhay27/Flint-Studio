@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.media.MediaExtractor;
+import android.os.Build;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -99,8 +100,8 @@ final class NativeAudioEncoder implements AutoCloseable {
                 long time=e.getSampleTime();
                 if(!useV&&time>=durationUs){a.unselectTrack(ai);continue;}
                 if(time<0||time<=(useV?lastV:lastA))throw new IOException("Nonmonotonic track timestamp");
-                if(e.getSampleSize()>buffer.capacity())throw new IOException("Encoded sample exceeds mux buffer");
-                buffer.clear();int n=e.readSampleData(buffer,0);if(n<=0)throw new IOException("Invalid mux sample");
+                if(Build.VERSION.SDK_INT>=28&&e.getSampleSize()>buffer.capacity())throw new IOException("Encoded sample exceeds mux buffer");
+                buffer.clear();int n=e.readSampleData(buffer,0);if(n<=0||n>buffer.capacity())throw new IOException("Invalid mux sample");
                 int flags=(e.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0;
                 info.set(0,n,time,flags);buffer.position(0);buffer.limit(n);
                 m.writeSampleData(useV?vt:at,buffer,info);

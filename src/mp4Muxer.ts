@@ -9,7 +9,8 @@ const ascii=(s:string)=>new TextEncoder().encode(s);
 const u16=(n:number)=>bytes(n>>>8,n);
 const u24=(n:number)=>bytes(n>>>16,n>>>8,n);
 const u32=(n:number)=>{if(!Number.isSafeInteger(n)||n<0||n>0xffffffff)throw new Error('MP4 exceeds 32-bit container limit');return bytes(n>>>24,n>>>16,n>>>8,n)};
-const join=(...p:Uint8Array[])=>{const r=new Uint8Array(p.reduce((s,a)=>s+a.length,0));let at=0;for(const a of p){r.set(a,at);at+=a.length}return r};
+const concat=(p:Uint8Array[])=>{const r=new Uint8Array(p.reduce((s,a)=>s+a.length,0));let at=0;for(const a of p){r.set(a,at);at+=a.length}return r};
+const join=(...p:Uint8Array[])=>concat(p);
 const zero=(n:number)=>new Uint8Array(n);
 const box=(name:string,...parts:Uint8Array[])=>join(u32(8+parts.reduce((n,p)=>n+p.length,0)),ascii(name),...parts);
 const full=(name:string,flags:number,...parts:Uint8Array[])=>box(name,bytes(0),u24(flags),...parts);
@@ -43,7 +44,7 @@ function durations(t:Track){
 function timeTable(d:number[]){
  const runs:{count:number;delta:number}[]=[];
  for(const delta of d){const last=runs[runs.length-1];if(last?.delta===delta)last.count++;else runs.push({count:1,delta})}
- return full('stts',0,u32(runs.length),...runs.map(r=>join(u32(r.count),u32(r.delta))));
+ return full('stts',0,u32(runs.length),concat(runs.map(r=>join(u32(r.count),u32(r.delta)))));
 }
 function duration(t:Track){return durations(t).reduce((s,v)=>s+v,0)}
 function movieDuration(t:Track){return Math.ceil(duration(t)*movieScale/t.timescale)}
@@ -56,9 +57,9 @@ function trackBox(t:Track,id:number,offset:number){
  const sync=t.samples.map((s,i)=>s.keyframe?i+1:0).filter(Boolean);
  const stbl=box('stbl',full('stsd',0,u32(1),sampleEntry(t)),timeTable(d),
   full('stsc',0,u32(1),u32(1),u32(t.samples.length),u32(1)),
-  full('stsz',0,u32(0),u32(t.samples.length),join(...t.samples.map(s=>u32(s.data.byteLength)))),
+  full('stsz',0,u32(0),u32(t.samples.length),concat(t.samples.map(s=>u32(s.data.byteLength)))),
   full('stco',0,u32(1),u32(offset)),
-  ...(!audio?[full('stss',0,u32(sync.length),join(...sync.map(u32)))]:[]));
+  ...(!audio?[full('stss',0,u32(sync.length),concat(sync.map(u32)))]:[]));
  return box('trak',tkhd,box('mdia',mdhd,hdlr,box('minf',audio?full('smhd',0,zero(4)):full('vmhd',1,zero(8)),dinf,stbl)));
 }
 function validate(t:Track){
@@ -72,7 +73,8 @@ function validate(t:Track){
  }
 }
 export function muxMp4(opts:{width:number;height:number;video:Mp4Sample[];avc:Uint8Array;audio?:{samples:Mp4Sample[];config:Uint8Array;rate:number;channels:number}}):Blob{
- const tracks:Track[]=[{samples:opts.video,description:opts.avc,timescale:1000000,width:opts.width,height:opts.height}];
+ if(!Number.isInteger(opts.width)||!Number.isInteger(opts.height)||opts.width<=0||opts.height<=0||opts.width>65535||opts.height>65535)throw new Error('Invalid MP4 dimensions');
+ const tracks:Track[]=[{samples:opts.video,description:opts.avc,timescale:90000,width:opts.width,height:opts.height}];
  if(opts.audio)tracks.push({samples:opts.audio.samples,description:opts.audio.config,timescale:opts.audio.rate,audio:{rate:opts.audio.rate,channels:opts.audio.channels}});
  for(const t of tracks)validate(t);
  const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));

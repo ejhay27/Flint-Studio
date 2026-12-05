@@ -15,6 +15,26 @@ export function rasterDimensions(bytes:Uint8Array):{width:number;height:number}|
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  if(bytes.length>=24&&v.getUint32(0)===0x89504e47&&v.getUint32(4)===0x0d0a1a0a&&v.getUint32(12)===0x49484452)return {width:v.getUint32(16),height:v.getUint32(20)};
  if(bytes.length>=10&&String.fromCharCode(...bytes.subarray(0,3))==='GIF')return {width:v.getUint16(6,true),height:v.getUint16(8,true)};
+ // WebP files can contain huge canvases despite small compressed sizes.
+ if(bytes.length>=20&&v.getUint32(0)===0x52494646&&v.getUint32(8)===0x57454250){
+  const chunk=v.getUint32(12),size=v.getUint32(16,true);
+  if(chunk===0x56503858&&size===10&&bytes.length>=30){
+   const u24=(p:number)=>bytes[p]+bytes[p+1]*256+bytes[p+2]*65536;
+   return {width:1+u24(24),height:1+u24(27)};
+  }
+  if(chunk===0x5650384c&&size>=5&&bytes.length>=25&&bytes[20]===0x2f){
+   const bits=v.getUint32(21,true);
+   return {width:1+(bits&0x3fff),height:1+((bits>>>14)&0x3fff)};
+  }
+  if(chunk===0x56503820&&size>=10&&bytes.length>=30&&(bytes[20]&1)===0&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a)
+   return {width:v.getUint16(26,true)&0x3fff,height:v.getUint16(28,true)&0x3fff};
+ }
+ // Windows BMP and OS/2 core headers. Negative Windows height means top-down.
+ if(bytes.length>=18&&bytes[0]===0x42&&bytes[1]===0x4d){
+  const dib=v.getUint32(14,true);
+  if(dib===12&&bytes.length>=22)return {width:v.getUint16(18,true),height:v.getUint16(20,true)};
+  if([40,52,56,108,124].includes(dib)&&bytes.length>=26)return {width:v.getInt32(18,true),height:Math.abs(v.getInt32(22,true))};
+ }
  if(bytes.length>=4&&bytes[0]===255&&bytes[1]===216){
   let p=2;
   while(p+3<bytes.length){

@@ -1,3 +1,4 @@
+import {videoSourceFrame,type SpeedRamp} from './retiming';
 /**
  * Frame-accurate media sampling for deterministic export.
  *
@@ -31,6 +32,7 @@ export type ClipTiming = {
   inPoint?: number;
   /** Playback rate (1 = normal). */
   rate?: number;
+  speedRamp?: SpeedRamp;
   /** Source duration in seconds, when known. */
   sourceDuration?: number;
 };
@@ -44,7 +46,7 @@ export function sourceTimeForClip(compFrame: number, clip: ClipTiming): number |
   const compSeconds = compFrame / Math.max(1, clip.compFps);
   const startSeconds = clip.start / Math.max(1, clip.compFps);
   const rate = clip.rate && clip.rate > 0 ? clip.rate : 1;
-  const t = (compSeconds - startSeconds) * rate + (clip.inPoint || 0);
+  const t = videoSourceFrame((compSeconds-startSeconds)*clip.compFps,(clip.inPoint||0)*clip.compFps,rate,clip.speedRamp)/clip.compFps;
   const capped = clip.sourceDuration !== undefined ? Math.min(clip.sourceDuration, Math.max(0, t)) : Math.max(0, t);
   return Number.isFinite(capped) ? capped : null;
 }
@@ -189,6 +191,7 @@ export class VideoFrameProvider {
     this.busy = true;
     this.current = next;
     try {
+      if(Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2){this.settle(null);return}
       this.video.currentTime = next.time;
     } catch (e) {
       this.finish(next, undefined, e);

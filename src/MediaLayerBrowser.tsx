@@ -17,7 +17,7 @@ export function MediaLayerBrowser(p:Props){
    <span className="media-count" role="status">{rows.length} {rows.length===1?'layer':'layers'}</span>
    {selected&&<div className="selected-layer-actions">
     <span title={selected.name}>{selected.name}</span>
-    <button onClick={()=>p.onInspect(selected.id)}>Properties</button>
+    <button onClick={()=>p.onInspect(selected.id)}>Layer properties</button>
     <button aria-label="Move selected layer up" disabled={selected.locked||index<=0||p.layers[index-1]?.locked} onClick={()=>p.onMove(selected.id,-1)}><ArrowUp size={16}/></button>
     <button aria-label="Move selected layer down" disabled={selected.locked||index>=p.layers.length-1||p.layers[index+1]?.locked} onClick={()=>p.onMove(selected.id,1)}><ArrowDown size={16}/></button>
    </div>}
@@ -29,8 +29,8 @@ export function MediaLayerBrowser(p:Props){
      <button className="media-layer-main" aria-pressed={l.id===p.selected} aria-label={'Select project layer '+l.name} onClick={()=>p.onSelect(l.id)}><span className="media-kind-icon"><Icon size={19}/></span><span><strong>{l.name}</strong><small>{l.kind} · {(l.duration/p.fps).toFixed(2)}s{['image','video','audio'].includes(l.kind)&&!l.src?' · Relink required':''}</small></span></button>
      <button aria-label={'Rename '+l.name} disabled={l.locked} onClick={()=>{setEditing(l.id);setName(l.name)}} className="media-rename-button">Rename</button>
     </>}
-    <button aria-label={(l.visible?'Hide ':'Show ')+l.name} aria-pressed={l.visible} onClick={()=>p.onToggle(l.id,'visible')}>{l.visible?<Eye size={16}/>:<EyeOff size={16}/>}</button>
-    <button aria-label={(l.locked?'Unlock ':'Lock ')+l.name} aria-pressed={l.locked} onClick={()=>p.onToggle(l.id,'locked')}>{l.locked?<Lock size={16}/>:<Unlock size={16}/>}</button>
+    <button aria-label={(l.visible?'Hide project layer ':'Show project layer ')+l.name} aria-pressed={l.visible} onClick={()=>p.onToggle(l.id,'visible')}>{l.visible?<Eye size={16}/>:<EyeOff size={16}/>}</button>
+    <button aria-label={(l.locked?'Unlock project layer ':'Lock project layer ')+l.name} aria-pressed={l.locked} onClick={()=>p.onToggle(l.id,'locked')}>{l.locked?<Lock size={16}/>:<Unlock size={16}/>}</button>
    </div>;
   })}{!rows.length&&<div className="media-empty">{p.layers.length?'No matching layers':'Import media or add a layer to begin'}</div>}</div>
  </div>

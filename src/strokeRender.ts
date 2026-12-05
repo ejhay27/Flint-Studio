@@ -1,13 +1,13 @@
 import {readVectorContours} from './vectorPathImport';
 import {sampleStrokeContours,strokeOutline} from './strokeGeometry';
-import {vectorPathAt} from './vectorMotion';
+import {evaluatedVectorPath} from './evaluatedVectorPath';
 import {trimmedLayerPath} from './trimPathRender';
 import type {Layer} from './workspace';
 import {strokeAt,gradientEndpoints} from './strokeStyle';
 const sampled=new Map<string,ReturnType<typeof sampleStrokeContours>>();
 export function variableStrokeOutline(l:Layer,frame:number):string|undefined{
  const s=l.strokeStyle;if(!s?.profile||s.dash.length)return undefined;
- const data=trimmedLayerPath(l,frame)??vectorPathAt(l,frame);if(!data)return '';
+ const data=trimmedLayerPath(l,frame)??evaluatedVectorPath(l,frame);if(!data)return '';
  try{let polys=sampled.get(data);if(!polys){polys=sampleStrokeContours(readVectorContours(data));if(sampled.size>=6)sampled.delete(sampled.keys().next().value!);sampled.set(data,polys)}
  return strokeOutline(polys,strokeAt(s,frame).width,s.profile,s.cap,s.join==='miter'?s.miterLimit:1);
  }catch{return undefined}

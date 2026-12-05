@@ -346,3 +346,18 @@ test('transition discovery filters by name and requires two visual layers',async
  await expect(browser.getByRole('button',{name:'Configure Crossfade',exact:true})).toBeDisabled();
  await expect(browser.getByText('Add two visual layers to create a transition.',{exact:true})).toBeVisible();
 });
+
+test('phone mask editing opens canvas and returns to selected mask properties',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.getByRole('button',{name:'Inspector',exact:true}).tap();
+ const inspector=page.locator('#inspector-panel');
+ await inspector.getByLabel('Jump to inspector section').selectOption('MASKS');
+ await inspector.getByLabel('Add mask shape').selectOption('rectangle');
+ await inspector.getByRole('button',{name:'Edit points on canvas',exact:true}).tap();
+ await expect(page.locator('.canvas-edit-bar')).toBeVisible();
+ await expect(inspector).toHaveCount(0);
+ await page.locator('.canvas-edit-bar').getByRole('button',{name:'Done',exact:true}).tap();
+ await expect(inspector.getByRole('button',{name:'MASKS',exact:true})).toHaveAttribute('aria-expanded','true');
+ await expect(inspector.getByRole('button',{name:'Edit points on canvas',exact:true})).toBeVisible();
+});

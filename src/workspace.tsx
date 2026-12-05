@@ -755,9 +755,9 @@ multi={phoneMulti} snap={phoneSnap} snapBeats={timelineSnapBeats} beatFrames={ti
 </fieldset>
 <div className="modal-note">{(()=>{const r=checkExportCapability(normaliseExportSettings(exportSettings,project),exportCaps());return [...r.problems.map(x=>'⚠ '+x),...r.notes].join(' ')||'Offscreen export available: frames render at the export resolution independently of preview quality.'})()}</div><div className="export-options grouped-export">
  <h3>Video</h3>
- {nativeVideoAvailable()&&<button className="export-recommended" disabled={exportBusy} onClick={exportNativeMp4}><Video size={18}/><span>Android native MP4 (H.264 / AAC)<small>Device encoder · experimental</small></span></button>}
- <button onClick={exportMp4} disabled={exportBusy}><Video size={18}/><span>MP4 (H.264 / AAC)<small>Browser encoder</small></span></button>
- <button onClick={exportMediaFrames} disabled={exportBusy}><Video size={18}/><span>Offline render (WebCodecs)<small>WebM</small></span></button>
+ {nativeVideoAvailable()&&<button className="export-recommended" aria-label="Android native MP4 (H.264 / AAC)" disabled={exportBusy} onClick={exportNativeMp4}><Video size={18}/><span>Android native MP4 (H.264 / AAC)<small>Device encoder · experimental</small></span></button>}
+ <button aria-label="MP4 (H.264 / AAC)" onClick={exportMp4} disabled={exportBusy}><Video size={18}/><span>MP4 (H.264 / AAC)<small>Browser encoder</small></span></button>
+ <button aria-label="Offline render (WebCodecs)" onClick={exportMediaFrames} disabled={exportBusy}><Video size={18}/><span>Offline render (WebCodecs)<small>WebM</small></span></button>
  <button onClick={exportWebm} disabled={exportBusy}><Video size={18}/><span>Compatibility recording (WebM)</span></button>
  <h3>Frame and audio</h3>
  <button disabled={exportBusy} onClick={exportImage}><Image size={18}/>Current frame PNG</button>

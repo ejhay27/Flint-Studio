@@ -50,7 +50,8 @@ export function vint(value: number): Uint8Array {
   // EBML variable-size integer for element IDs/sizes (data length form).
   if (value < 0 || !Number.isInteger(value)) throw new RangeError(`vint(${value})`);
   for (let len = 1; len <= 8; len++) {
-    const max = 2 ** (7 * len) - 1;
+    // All-one VINT payload is reserved for unknown-size elements.
+    const max = 2 ** (7 * len) - 2;
     if (value <= max) {
       const out = new Uint8Array(len);
       let v = value;

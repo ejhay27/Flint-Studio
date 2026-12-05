@@ -98,6 +98,7 @@ pub fn encode_video(raw:&Path,out:&Path,spec:VideoSpec,format:Format,audio:Optio
     let raw=local_input(raw)?;let bytes=fs::metadata(&raw)?.len();
     if bytes==0||bytes%frame_bytes!=0||bytes/frame_bytes>MAX_FRAMES{return Err("invalid raw RGBA frame count".into())}
     let frames=bytes/frame_bytes;
+    let duration=format!("{:.9}",frames as f64/spec.fps as f64);
     let mut c=ffmpeg();
     c.args(["-protocol_whitelist","file,pipe","-f","rawvideo","-pixel_format","rgba","-video_size",&spec.size(),"-framerate",&spec.fps.to_string(),"-i"]).arg(&raw);
     if let Some(audio)=audio {
@@ -105,11 +106,11 @@ pub fn encode_video(raw:&Path,out:&Path,spec:VideoSpec,format:Format,audio:Optio
         input(&mut c,"wav",&audio);
     }
     c.args(["-map","0:v:0","-sn","-dn","-map_metadata","-1","-map_chapters","-1","-pix_fmt","yuv420p","-threads","2"]);
-    if audio.is_some(){c.args(["-map","1:a:0","-af","apad","-shortest","-ar","48000","-ac","2"]);}
+    if audio.is_some(){c.args(["-map","1:a:0","-af",&format!("apad,atrim=duration={duration}"),"-ar","48000","-ac","2"]);}
     else{c.arg("-an");}
     match format {
         Format::Mp4=>{
-            c.args(["-c:v","libx264","-preset","veryfast","-crf","20"]);
+            c.args(["-c:v","libx264","-preset","veryfast","-crf","20","-bf","0"]);
             if audio.is_some(){c.args(["-c:a","aac","-b:a","192k"]);}
             // Fragmented MP4 supports nonseekable pipe output.
             c.args(["-movflags","+frag_keyframe+empty_moov+default_base_moof","-f","mp4"]);
@@ -120,14 +121,15 @@ pub fn encode_video(raw:&Path,out:&Path,spec:VideoSpec,format:Format,audio:Optio
             c.args(["-f","webm"]);
         }
     }
-    c.args(["-frames:v",&frames.to_string(),"pipe:1"]);
+    c.args(["-t",&duration,"pipe:1"]);
     run_to_new_file(c,out)?;
     Ok(frames)
 }
-fn number<T:std::str::FromStr>(s:&OsStr)->Result<T>{s.to_str().ok_or_else(||"non-UTF8 number".into()).and_then(|x|x.parse().map_err(|_|"invalid number".into()))}
+fn number<T:std::str::FromStr>(s:&OsStr)->Result<T>{let value=s.to_str().ok_or("non-UTF8 number")?;value.parse().map_err(|_|"invalid number".into())}
 fn spec(args:&[OsString])->Result<VideoSpec>{Ok(VideoSpec{width:number(&args[0])?,height:number(&args[1])?,fps:number(&args[2])?})}
 pub fn dispatch(args:&[OsString])->Option<Result<()>>{
     let command=args.first()?.to_str()?;
+    if !matches!(command,"decode-video"|"decode-audio"|"encode-video"){return None}
     Some((|| match command {
         "decode-video" if args.len()==8 => {
             let frames=decode_video(Path::new(&args[6]),Path::new(&args[7]),spec(&args[1..4])?,number(&args[4])?,number(&args[5])?)?;
@@ -142,5 +144,5 @@ pub fn dispatch(args:&[OsString])->Option<Result<()>>{
             println!("encoded_frames={frames}");Ok(())
         }
         _=>Err("usage: decode-video WIDTH HEIGHT FPS START_SECONDS MAX_FRAMES INPUT OUTPUT.rgba | decode-audio START_SECONDS DURATION_SECONDS INPUT OUTPUT.pcm | encode-video WIDTH HEIGHT FPS mp4|webm INPUT.rgba OUTPUT [AUDIO.wav]".into()),
-    })()).filter(|_|matches!(command,"decode-video"|"decode-audio"|"encode-video"))
+    })())
 }

@@ -1,4 +1,5 @@
 import Dialog from './libraryDialog';
+import {readRecovery,writeRecovery,clearRecovery,type Recovery} from './recoveryJournal';
 import {readProjectPackage} from './projectPackage';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Plus,FolderOpen,Search,Settings,Copy,Pencil,Trash2,Film,MoreHorizontal} from 'lucide-react';
@@ -20,13 +21,16 @@ function DimensionFields({value,onChange}:{value:Defaults;onChange:(v:Defaults)=
 }
 export default function Studio() {
   const [entries,setEntries]=useState<LibraryEntry[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[session,setSession]=useState<LibraryEntry|null>(null);
+  const [recovery,setRecovery]=useState<Recovery|undefined>();
   const [message,setMessage]=useState(''),[status,setStatus]=useState('Saved locally'),[query,setQuery]=useState(''),[sort,setSort]=useState('modified'),[modal,setModal]=useState<Modal|null>(null);
   const [name,setName]=useState('Untitled project'),[defaults,setDefaults]=useState<Defaults>(defaultSettings),[dimensions,setDimensions]=useState<Defaults>(defaultSettings),[busy,setBusy]=useState(false);
   const importRef=useRef<HTMLInputElement>(null),draft=useRef<LibraryEntry|null>(null),timer=useRef<number|undefined>(undefined),capture=useRef<Capture>(()=>undefined);
+  const journalTimer=useRef<number|undefined>(undefined),journalToken=useRef(''),dirty=useRef(false);
+  const checkpoint=()=>{if(dirty.current&&draft.current&&journalToken.current)try{writeRecovery(localStorage,draft.current,journalToken.current)}catch{}};
   const previewRevision=useRef(-1);const serial=useRef(Promise.resolve()),revision=useRef(0),signature=useRef(''),content=useRef(''),initialized=useRef(false);
   const refresh=useCallback(async()=>setEntries(await listEntries()),[]);
   const start=useCallback((entry:LibraryEntry)=>{
-    clearTimeout(timer.current);draft.current=entry;signature.current=JSON.stringify(entry.document);content.current=contentSignature(entry.document);revision.current++;
+    clearTimeout(timer.current);clearTimeout(journalTimer.current);dirty.current=false;journalToken.current='';draft.current=entry;signature.current=JSON.stringify(entry.document);content.current=contentSignature(entry.document);revision.current++;
     previewRevision.current=-1;setSession(entry);setStatus('Saved locally');setError('');setMessage('Project opened');
     // The legacy seed link remains supported, but Home is the normal launch route.
     history.replaceState(null,'',location.pathname);
@@ -35,6 +39,7 @@ export default function Studio() {
     setError('');setReady(false);
     try{
       await migrateLegacy(normalizeProject);setDefaults(await getDefaults());await refresh();setReady(true);
+      try{const r=readRecovery(localStorage);if(r){const saved=(await listEntries()).find(e=>e.id===r.entry.id);if(!saved||r.entry.modifiedAt>saved.modifiedAt)setRecovery(r);else clearRecovery(localStorage,r.token)}}catch{}
       if(!initialized.current){
         initialized.current=true;
         const raw=new URLSearchParams(location.search).get('project');
@@ -46,11 +51,12 @@ export default function Studio() {
     }catch(e){setError(`Local library unavailable: ${errorText(e)}`)}
   },[refresh,start]);
   useEffect(()=>{if(!message)return;const t=window.setTimeout(()=>setMessage(''),2200);return()=>clearTimeout(t)},[message]);
-  useEffect(()=>{void initialize();return()=>clearTimeout(timer.current)},[initialize]);
+  useEffect(()=>{void initialize();return()=>{clearTimeout(timer.current);clearTimeout(journalTimer.current)}},[initialize]);
   const persist=useCallback(async()=>{
     clearTimeout(timer.current);
     if(!draft.current)return true;
-    const rev=revision.current,entry={...draft.current};
+    const rev=revision.current,entry={...draft.current},token=journalToken.current;
+    clearTimeout(journalTimer.current);checkpoint();
     try{entry.thumbnail=capture.current()||entry.thumbnail}catch{}
     setStatus('Saving locally…');
     // Each write waits for the previous transaction; older snapshots cannot overwrite newer edits.
@@ -58,7 +64,7 @@ export default function Studio() {
     serial.current=task;
     try{
       await task;
-      if(rev===revision.current){draft.current=entry;setStatus('Saved locally');setError('')}
+      if(rev===revision.current){draft.current=entry;dirty.current=false;try{if(token)clearRecovery(localStorage,token)}catch{}setStatus('Saved locally');setError('')}
       return true;
     }catch(e){setStatus('Not saved');setError(`Local save failed: ${errorText(e)}. Download a .flint copy before leaving.`);return false}
   },[]);
@@ -71,6 +77,7 @@ export default function Studio() {
     const meaningful=contentSignature(document),modified=meaningful!==content.current;
     content.current=meaningful;signature.current=next;revision.current++;
     draft.current={...draft.current,document,...(modified?{modifiedAt:Date.now()}:{})};
+    if(modified){dirty.current=true;journalToken.current=crypto.randomUUID();clearTimeout(journalTimer.current);journalTimer.current=window.setTimeout(checkpoint,200)}
     setStatus('Unsaved changes');clearTimeout(timer.current);
     timer.current=window.setTimeout(()=>void persist(),650);
   },[persist]);
@@ -79,6 +86,8 @@ export default function Studio() {
     const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};
     window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);
   },[session,status]);
+  useEffect(()=>{const flush=()=>{if(dirty.current){checkpoint();void persist()}};const hidden=()=>{if(document.hidden)flush()};document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',flush);window.addEventListener('flint:checkpoint',flush);return()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',flush);window.removeEventListener('flint:checkpoint',flush)}},[persist]);
+  const recover=async()=>{if(!recovery)return;try{const doc=normalizeProject(recovery.entry.document);const entry=newEntry({...doc,name:doc.name+' (Recovered)'});await putEntry(entry);clearRecovery(localStorage,recovery.token);setRecovery(undefined);await refresh();start(entry)}catch(e){setError('Recovery failed: '+errorText(e))}};
   const home=async()=>{
     const before=revision.current;
     if(!await persist())return;
@@ -129,6 +138,7 @@ export default function Studio() {
       <span className="library-storage">Local library</span>
     </section>
     {error&&!modal&&<div className="library-error" role="alert">{error}{!ready?<button onClick={()=>void initialize()}>Retry library</button>:<button onClick={()=>setError('')}>Dismiss</button>}</div>}
+    {ready&&recovery&&<div className="library-error" role="status">Unsaved checkpoint for {recovery.entry.document.name}. <button onClick={()=>void recover()}>Recover as copy</button><button onClick={()=>{try{clearRecovery(localStorage,recovery.token)}catch{}setRecovery(undefined)}}>Dismiss checkpoint</button></div>}
     <section className="library-recent" aria-labelledby="recent-heading">
       <div className="library-tools"><h2 id="recent-heading">Recent projects <span>{entries.length}</span></h2>
         <label className="library-search"><Search size={16}/><input aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>

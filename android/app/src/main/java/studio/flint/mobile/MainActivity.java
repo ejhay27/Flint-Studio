@@ -50,6 +50,17 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Only delete our own abandoned cache intermediates, never user documents.
+        io.execute(()->{
+            File[] files=getCacheDir().listFiles();
+            if(files==null)return;
+            long cutoff=System.currentTimeMillis()-24L*60*60*1000;
+            for(File f:files){
+                String n=f.getName();
+                if(f.isFile()&&f.lastModified()<cutoff&&
+                    (n.startsWith("flint-native-")||n.startsWith("flint-audio-")||n.startsWith("flint-av-")||n.startsWith("flint-source-")))f.delete();
+            }
+        });
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(17,19,21));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -94,7 +105,9 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !isLocal(r.getUrl());}
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                // Do not keep a dead renderer. IndexedDB retains the most recent autosave.
+                // A crashed WebView must be detached and destroyed, not reused.
+                if(web==v){android.view.ViewParent parent=v.getParent();if(parent instanceof android.view.ViewGroup)((android.view.ViewGroup)parent).removeView(v);v.destroy();web=null;}
+                Toast.makeText(MainActivity.this,"Graphics process stopped. Reopen Flint to recover the last saved project.",Toast.LENGTH_LONG).show();
                 finish();
                 return true;
             }
@@ -231,10 +244,13 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(save!=null||videoBridge.active()||sourceBridge.active()){Toast.makeText(this,"Finish or cancel the current save first.",Toast.LENGTH_SHORT).show();return;}
         web.evaluateJavascript("(function(){var e=document.querySelector('[aria-label=\"Close inspector\"], [aria-label=\"Close browser\"]');if(e&&e.getClientRects().length){e.click();return true;}return false;})()",value->{
-            if(!"true".equals(value))new AlertDialog.Builder(this).setMessage("Exit Flint Studio? Your most recent local autosave is retained.").setNegativeButton("Cancel",null).setPositiveButton("Exit",(d,w)->finish()).show();
+            if(!"true".equals(value))new AlertDialog.Builder(this).setMessage("Exit Flint Studio? Your most recent local autosave is retained.").setNegativeButton("Cancel",null).setPositiveButton("Exit",(d,w)->{checkpoint();finish();}).show();
         });
     }
-    @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
+    private void checkpoint(){if(web!=null&&!destroyed)web.evaluateJavascript("window.dispatchEvent(new Event('flint:checkpoint'))",null);}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:"+(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL&&level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)+"}}))",null);}}
+    @Override public void onLowMemory(){super.onLowMemory();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:true}}))",null);}}
+    @Override protected void onPause(){checkpoint();super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
     @Override protected void onDestroy(){
         destroyed=true;

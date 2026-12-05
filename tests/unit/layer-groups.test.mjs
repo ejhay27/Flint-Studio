@@ -19,6 +19,17 @@ test('ungroup composes translation, scale, rotation and animated child poses',()
 test('ungroup protects animation and locked children, retains hidden state',()=>{
  const g=layer('g',{kind:'group',visible:false}),a=layer('a',{parentId:'g'});
  assert.equal(ungroupLayers([g,a],'g',1000,600)[0].visible,false);
- assert.throws(()=>ungroupLayers([{...g,keys:[{frame:0}]},a],'g',1000,600),/animation/);
+ assert.throws(()=>ungroupLayers([{...g,keys:[{frame:0}]},a],'g',1000,600),/frame count/);
  assert.throws(()=>ungroupLayers([g,{...a,locked:true}],'g',1000,600),/Unlock/);
+});
+
+test('animated ungroup bakes every composition frame and preserves interpolated child motion',()=>{
+ const g=layer('g',{kind:'group',opacity:.5,keys:[{...layer('k'),frame:0},{...layer('k',{x:600,rotation:90,scale:2,opacity:.5}),frame:10}]});
+ const a=layer('a',{parentId:'g',x:510,opacity:.8,keys:[{...layer('k',{x:510,opacity:.8}),frame:0},{...layer('k',{x:520,opacity:.8}),frame:10}]});
+ const [baked]=ungroupLayers([g,a],'g',1000,600,11);
+ assert.equal(baked.keys.length,11);assert.equal(baked.parentId,undefined);assert.equal(baked.easing,'Linear');
+ assert.ok(Math.abs(baked.keys[5].x-(550+22.5*Math.SQRT1_2))<1e-7);
+ assert.ok(Math.abs(baked.keys[5].y-(300+22.5*Math.SQRT1_2))<1e-7);
+ assert.equal(baked.keys[10].rotation,90);assert.equal(baked.keys[10].scale,2);assert.equal(baked.keys[10].opacity,.4);
+ assert.throws(()=>ungroupLayers([g,a],'g',1000,600,20001),/20,000/);
 });

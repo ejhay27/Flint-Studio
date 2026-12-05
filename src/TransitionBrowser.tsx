@@ -6,7 +6,7 @@ export function TransitionBrowser({items,available,onChoose}:{items:TransitionDe
  const [query,setQuery]=useState(''),[category,setCategory]=useState('All');
  const categories=useMemo(()=>['All',...new Set(items.map(t=>t.category))],[items]);
  const rows=useMemo(()=>searchTransitions(items,query,category),[items,query,category]);
- return <div className="transition-library">
+ return <div className="transition-library transition-browser">
   <div className="media-browser-tools">
    <div className="search"><Search size={16}/><input aria-label="Search transitions" placeholder="Search transitions" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Clear transition search" onClick={()=>setQuery('')}><X size={16}/></button>}</div>
    <label className="transition-filter">Category<select aria-label="Transition category" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>

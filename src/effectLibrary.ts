@@ -1,6 +1,6 @@
 import {BATCH_EFFECTS,batchEffectVector,BATCH_EFFECT_SHADER} from './effectLibraryBatch';
 import type {EffectDefinition,EffectInstance} from './effects';
-import {GRADING_EFFECTS,COLOR_MATTE,gradingEffectVector,GRADING_EFFECT_SHADER} from './colorGrading';
+import {GRADING_EFFECTS,COLOR_MATTE,LUT_EFFECT,gradingEffectVector,GRADING_EFFECT_SHADER} from './colorGrading';
 const kinds=['video','image','text','shape','group','particle','adjustment'];
 const number=(key:string,label:string,initial:number,min:number,max:number,step=.01)=>({key,label,initial,min,max,step});
 const color=(initial:string)=>({key:'keyColor',label:'Color',initial,type:'color' as const});
@@ -21,6 +21,7 @@ export const LIBRARY_EFFECTS:EffectDefinition[]=[
  ...BATCH_EFFECTS,
  ...GRADING_EFFECTS,
  COLOR_MATTE,
+ LUT_EFFECT,
 ];
 
 /** All fields fit the existing scalar/color uniforms and sparse keyframe model. */

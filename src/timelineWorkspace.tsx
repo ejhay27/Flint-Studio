@@ -189,7 +189,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
                   transitionCleanup.current=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',abort)};
                   window.addEventListener('pointermove',move);window.addEventListener('pointerup',stop,{once:true});window.addEventListener('pointercancel',abort,{once:true});
                 }}>T</button>)}
-              {[...l.keys,...(l.vectorKeys||[]),...(l.trimPath?.keys||[]),...(l.audioKeys||[]),...(l.effects||[]).flatMap(fx=>fx.keys),...(l.masks||[]).flatMap(m=>m.keys),...(l.cornerPin?.keys||[])].filter(k=>k.frame>=l.start&&k.frame<l.start+l.duration).map((k,i)=><i key={i} className="diamond" style={{left:(k.frame-l.start)*px}} title={fmt(k.frame,fps)}/>)}
+              {[...l.keys,...(l.vectorKeys||[]),...(l.trimPath?.keys||[]),...(l.strokeStyle?.keys||[]),...(l.audioKeys||[]),...(l.effects||[]).flatMap(fx=>fx.keys),...(l.masks||[]).flatMap(m=>m.keys),...(l.cornerPin?.keys||[])].filter(k=>k.frame>=l.start&&k.frame<l.start+l.duration).map((k,i)=><i key={i} className="diamond" style={{left:(k.frame-l.start)*px}} title={fmt(k.frame,fps)}/>)}
               <div className="clip-start-handle" role="slider" aria-label={`Trim start of ${l.name}`} aria-valuemin={0} aria-valuemax={l.start+l.duration-1}
                 aria-valuenow={l.start} aria-disabled={l.locked} tabIndex={0} onKeyDown={e=>trimKey(e,l,'start')} onPointerDown={e=>pointerDown(e,l,'start')}/>
               <div className="clip-handle" role="slider" aria-label={`Trim end of ${l.name}`} aria-valuemin={1} aria-valuemax={total-l.start}

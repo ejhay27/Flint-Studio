@@ -391,17 +391,17 @@ void main(){
  vec4 center=texture2D(tInput,vUv);
  float radius=center.a>.02?coc(vUv):uLens.z;
  if(radius<.35){gl_FragColor=center;return;}
- vec4 sum=vec4(center.rgb*center.a,center.a);
+ vec4 sum=vec4(center.rgb*center.a,center.a);float weights=1.0;
  for(int i=0;i<16;i++){
   float fi=float(i);
   float angle=fi*2.39996323;
   float dist=sqrt((fi+.5)/16.0)*radius;
   vec2 uv=clamp(vUv+vec2(cos(angle),sin(angle))*dist*uTexel,vec2(0.0),vec2(1.0));
   vec4 q=texture2D(tInput,uv);
-  float allowed=smoothstep(dist-.75,dist+.75,coc(uv));
-  sum+=vec4(q.rgb*q.a,q.a)*allowed;
+  float allowed=q.a<.02?1.0:smoothstep(dist-.75,dist+.75,coc(uv));
+  sum+=vec4(q.rgb*q.a,q.a)*allowed;weights+=allowed;
  }
- sum/=17.0;
+ sum/=weights;
  gl_FragColor=vec4(sum.rgb/max(.00001,sum.a),sum.a);
 }
 `;

@@ -49,3 +49,18 @@ controls. Existing property controls remain mounted when hidden so local drafts
 survive section navigation. These changes are chrome/workflow changes, not new
 rendering features. Unit and mobile regression tests were added, but compilation,
 visual review and physical-device validation remain pending.
+
+## Media, layers and transitions
+
+The Project browser filters actual composition layers by media type, name,
+and source filename. All-layer mode also exposes text, shapes and other
+layer types. Selection, rename, visibility, lock and single-layer reordering
+use existing history commits; locked layers cannot be renamed or moved.
+No new asset storage or extra thumbnail decoding was added. The transition
+browser searches names, categories and descriptions, prefers an overlapping
+visual clip pair involving the selected clip near the playhead, and reports
+available overlap before applying. Reversed and nonoverlapping boundaries
+are rejected; requested durations above the overlap are clamped. Existing
+transition presets and controls are retained. New helper and phone workflow
+tests are committed, not yet verified. Latest APK and physical device testing
+remain blockers, including the reported import crash.

@@ -233,3 +233,52 @@ button:disabled{opacity:.45}
  .effect-library-row .effect-apply{min-height:62px}
  .effect-compatible{min-height:44px}
 }
+
+/* Project media / composition layer navigation and transition browser. */
+.media-layer-browser,.transition-library{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
+.media-browser-tools{display:grid;gap:8px;padding:12px 10px;border-bottom:1px solid var(--line)}
+.media-browser-tools .search{min-height:42px;padding:0 8px;gap:7px}
+.media-browser-tools .search input{flex:1;width:0;min-width:0;font-size:13px}
+.media-browser-tools .search button{min-width:36px;min-height:36px}
+.media-filter{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin}
+.media-filter button{flex:none;padding:6px 9px;font-size:11px;min-height:36px;background:var(--surface-control)}
+.media-filter button[aria-pressed=true]{background:var(--signal);color:var(--signal-ink);font-weight:650}
+.media-count{font-size:11px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.selected-layer-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:6px;background:var(--surface-base);border-radius:6px}
+.selected-layer-actions>span{flex:1 1 100%;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.selected-layer-actions button{min-height:38px;background:var(--surface-control);padding:6px 10px}
+.media-layer-results,.transition-results{padding:0 10px 8px}
+.media-layer-row{display:flex;align-items:center;flex-wrap:wrap;gap:3px;border-bottom:1px solid var(--line);padding:4px 0}
+.media-layer-row[data-selected=true]{background:var(--surface-control);border-left:2px solid var(--signal)}
+.media-layer-main{flex:1 1 100%;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:9px;min-height:48px;text-align:left;padding:4px 6px}
+.media-layer-main>span:last-child{display:grid;gap:4px;min-width:0;flex:1}
+.media-layer-main strong{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media-layer-main small{font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media-kind-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:5px;background:var(--surface-control);color:var(--clip-accent,var(--text-secondary))}
+.media-layer-row>button:not(.media-layer-main){min-height:38px;min-width:38px;background:var(--surface-base);padding:4px 8px}
+.media-rename-button{font-size:11px;margin-right:auto}
+.media-rename{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding:5px}
+.media-rename input{min-width:0;width:100%;min-height:40px}
+.media-rename button{min-height:38px;background:var(--surface-control);padding:4px 10px}
+.media-empty{display:grid;gap:8px;place-items:center;text-align:center;color:var(--text-muted);font-size:12px;line-height:1.5;padding:24px 10px}
+.transition-filter{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
+.transition-filter select{min-width:0;flex:1;min-height:38px}
+.transition-readiness{display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:12px;line-height:1.4}
+.transition-readiness svg{flex:none}
+.transition-result{width:100%;min-height:56px;gap:8px;text-align:left;padding:8px 4px;border-bottom:1px solid var(--line);border-radius:0}
+.transition-result>span{flex:1;min-width:0;display:grid;gap:4px}
+.transition-result strong{font-size:13px;font-weight:600}
+.transition-result small{white-space:normal;font-size:11px;line-height:1.4}
+.transition-result>svg{flex:none}
+.transition-modal .modal-head{font-size:17px;letter-spacing:0;font-weight:650;text-transform:none}
+.transition-overlap{padding:10px;font-size:12px;line-height:1.5;border:1px solid var(--line);border-radius:6px;background:var(--surface-base);color:var(--text-secondary)}
+.transition-overlap[data-ready=true]{color:#a8cbb1}
+.transition-duration-note{color:var(--text-muted);font-size:11px}
+.transition-modal .transition-apply:not(:disabled){background:var(--signal);color:var(--signal-ink);font-weight:650}
+@media(max-width:699px){
+ .media-filter button,.selected-layer-actions button,.media-layer-row>button:not(.media-layer-main),.media-rename button,.transition-filter select{min-height:44px}
+ .media-layer-row>button:not(.media-layer-main){min-width:44px}
+ .media-layer-main{min-height:52px}
+ .media-browser-tools .search{min-height:44px}
+ .transition-result{min-height:62px}
+}

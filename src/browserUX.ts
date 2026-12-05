@@ -1,0 +1,26 @@
+import type {Layer} from './workspace';
+import type {TransitionDef} from './transitions';
+export const isMedia=(l:Layer)=>['image','video','audio'].includes(l.kind);
+export const isTransitionClip=(l:Layer)=>['video','image','text','shape'].includes(l.kind);
+export function findLayers(layers:Layer[],query:string,filter:string){
+ const q=query.trim().toLowerCase();
+ return layers.filter(l=>(filter==='all'||filter==='media'&&isMedia(l)||l.kind===filter)&&(!q||[l.name,l.fileName,l.kind].some(v=>v?.toLowerCase().includes(q))));
+}
+/** Same incoming-start boundary as the existing compositor; never extend clips. */
+export function transitionOverlap(from?:Layer,to?:Layer){
+ if(!from||!to||from.id===to.id||!isTransitionClip(from)||!isTransitionClip(to)||from.start>to.start)return 0;
+ return Math.max(0,Math.floor(Math.min(from.start+from.duration-to.start,to.duration)));
+}
+export function preferredTransitionPair(layers:Layer[],selected:string,frame:number){
+ const visual=layers.filter(isTransitionClip);
+ const pairs=visual.flatMap(from=>visual.filter(to=>transitionOverlap(from,to)>0).map(to=>({from:from.id,to:to.id,start:to.start,selected:from.id===selected?2:to.id===selected?1:0})));
+ pairs.sort((a,b)=>b.selected-a.selected||Math.abs(a.start-frame)-Math.abs(b.start-frame));
+ const chosen=pairs[0];
+ if(chosen)return {from:chosen.from,to:chosen.to};
+ const from=visual.find(l=>l.id===selected)||visual[0];
+ return {from:from?.id||'',to:visual.find(l=>l.id!==from?.id)?.id||''};
+}
+export function searchTransitions(items:TransitionDef[],query:string,category:string){
+ const words=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+ return items.filter(t=>(category==='All'||t.category===category)&&words.every(w=>(t.name+' '+t.category+' '+t.description).toLowerCase().includes(w)));
+}

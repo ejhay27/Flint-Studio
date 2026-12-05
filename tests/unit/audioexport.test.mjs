@@ -34,7 +34,7 @@ class MockAudioEncoder {
     const desc = opusHead(this.config.numberOfChannels);
     setTimeout(() => {
       this.encodeQueueSize = 0;
-      this.output({ byteLength: 4, copyTo: b => b.set([1, 2, 3, 4]), timestamp: data.timestamp, duration: 20000, metadata: { decoderConfig: { description: desc.buffer } } });
+      this.output({ byteLength: 4, copyTo: b => b.set([1, 2, 3, 4]), timestamp: data.timestamp, duration: 20000 }, { decoderConfig: { description: desc.buffer } });
     }, 0);
   }
   async flush() { await new Promise(r => setTimeout(r, 5)); }
@@ -65,13 +65,13 @@ test('mixdown PCM is encoded in bounded 960-sample Opus blocks with sample times
   assert.deepEqual(chunks.map(c => +c.timestamp.toFixed(4)), [0, 0.02, 0.04, 0.06, 0.08]);
 });
 
-test('nonzero export start offset shifts the sampled PCM window, not the timestamps', async () => {
+test('nonzero export start offset samples the requested PCM window with zero-based timestamps', async () => {
   const enc = [];
   class Capture extends MockAudioEncoder { encode(d) { enc.push(d.timestamp); super.encode(d); } }
   await E.encodeOpusPcm({
     pcm: pcmOf(2), startSec: 1, endSec: 1.04, AudioEncoderCtor: Capture, AudioDataCtor: MockAudioData, onChunk: () => {},
   });
-  assert.deepEqual(enc.map(t => +(t / 1e6).toFixed(4)), [1, 1.02], 'timestamps stay on the composition timebase');
+  assert.deepEqual(enc.map(t => +(t / 1e6).toFixed(4)), [0, 0.02], 'timestamps are relative to the export origin');
 });
 
 test('mono and stereo configurations are honoured and resampling fills 48 kHz', () => {
@@ -94,6 +94,7 @@ test('encoded Opus packets reach addAudioChunk and finalise with metadata', asyn
   for (const c of collected) mux.addAudioChunk(c);
   assert.equal(meta.preSkip, 412, 'pre-skip read from OpusHead, not invented');
   assert.equal(meta.channels, 2);
+  assert.equal(meta.codecDelayUs, Math.round(412 * 1e6 / 48000));
   assert.ok(res.chunks >= 3, 'one packet per 20 ms block');
   assert.equal(mux.audioChunkCount, res.chunks);
   const file = mux.finalize();

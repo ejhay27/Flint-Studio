@@ -16,7 +16,9 @@ export const GRADING_EFFECTS:EffectDefinition[]=[
   n('red','Red / cyan',.28,-1,1),n('green','Green / magenta',-.1,-1,1),n('blue','Blue / yellow',.12,-1,1),n('range','Range (0 shadows / 1 mids / 2 highs)',0,0,2,1)]},
 ];
 
+export const COLOR_MATTE:EffectDefinition={id:'color-matte',name:'Color Matte',category:'Keying',description:'Remove a selected background color with adjustable chroma/luminance tolerance, edge softness and spill suppression',shader:66,kinds:['video','image'],params:[{key:'keyColor',label:'Background color',initial:'#00ff00',type:'color'},n('tolerance','Tolerance',.28,0,1),n('softness','Edge softness',.12,.005,.5),n('luma','Luminance weight',.2,0,1),n('spill','Spill suppression',.6,0,1)]};
 export function gradingEffectVector(effect:EffectInstance,values:Record<string,number|string>):[number,number,number,number]|undefined{
+ if(effect.type===COLOR_MATTE.id){const v=COLOR_MATTE.params.filter(p=>p.type!=='color').map(p=>{const x=Number(values[p.key]??p.initial);return Math.max(p.min!,Math.min(p.max!,Number.isFinite(x)?x:Number(p.initial)))});return [v[0],v[1],v[2],v[3]]}
  const def=GRADING_EFFECTS.find(d=>d.id===effect.type);
  if(!def)return;
  const packed=def.params.map(p=>{
@@ -59,5 +61,15 @@ else if(t==62){
  int band=int(p.w+.5);
  float weight=band==0?low:band==2?high:max(0.0,1.0-low-high);
  c.rgb=clamp(c.rgb+p.xyz*weight*.45,0.0,1.0);
+}else if(t==66){
+ vec3 weights=vec3(.2126,.7152,.0722),key=flintEffectColors[i];
+ key=mix(key/12.92,pow((key+.055)/1.055,vec3(2.4)),step(vec3(.04045),key));
+ float y=dot(c.rgb,weights),ky=dot(key,weights);
+ vec3 chroma=c.rgb-vec3(y),kc=key-vec3(ky);
+ float dist=sqrt(dot(chroma-kc,chroma-kc)+p.z*(y-ky)*(y-ky));
+ float keep=smoothstep(p.x,p.x+max(.005,p.y),dist);
+ float projection=max(0.0,dot(chroma,kc)/max(.0001,dot(kc,kc)));
+ c.rgb=clamp(c.rgb-kc*projection*p.w*(1.0-smoothstep(p.x,p.x+max(.005,p.y)*3.0,dist)),0.0,1.0);
+ c.a*=keep;
 }
 `;

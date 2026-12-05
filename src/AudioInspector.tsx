@@ -15,7 +15,7 @@ export function waveformWindow(peaks:number[],sourceSeconds:number,offsetFrames:
 export function AudioInspector({layer:l,fps,frame,seek,update,onKey,analyze,busy}:{layer:Layer;fps:number;frame:number;seek:(f:number)=>void;update:(p:Partial<Layer>)=>void;onKey:()=>void;analyze:()=>void;busy:boolean}){
  const local=Math.max(0,Math.min(l.duration-1,frame-l.start)),peaks=waveformWindow(l.peaks||[],l.audioDuration||0,l.audioOffset||0,l.duration,fps);
  const keys=[...(l.audioKeys||[])].sort((a,b)=>a.frame-b.frame);
- const prev=keys.filter(k=>k.frame<frame).at(-1),next=keys.find(k=>k.frame>frame);
+ const previous=keys.filter(k=>k.frame<frame),prev=previous[previous.length-1],next=keys.find(k=>k.frame>frame);
  const inside=frame>=l.start&&frame<l.start+l.duration;
  const gain=inside?audioGainAt(l,frame):0,pan=audioPanAt(l,frame);
  const db=(v:number)=>v<=0?'−∞ dB':(20*Math.log10(v)).toFixed(1)+' dB';

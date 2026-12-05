@@ -81,6 +81,8 @@ export type LayerPass = {
   /** Effect stack applied to this layer's own pass (used for pre-comps). */
   effects?: EffectUniforms | null;
   maskOrder?: MaskOrder;
+  /** Object transforms sampled at individual shutter times. */
+  motionSamples?: {apply:()=>void;restore:()=>void}[];
 };
 
 /**
@@ -418,6 +420,8 @@ export class FlintCompositor {
   private a: Target | null = null;
   private b: Target | null = null;
   private layerRT: Target | null = null;
+  private motionRT: Target | null = null;
+  private motionMat: THREE.ShaderMaterial;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
   private tmpRT: Target | null = null;
@@ -502,6 +506,7 @@ export class FlintCompositor {
       depthWrite: false,
       blending: THREE.NoBlending,
     });
+    this.motionMat=new THREE.ShaderMaterial({uniforms:{tSrc:{value:null},uWeight:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tSrc; uniform float uWeight; void main(){gl_FragColor=texture2D(tSrc,vUv)*uWeight;}',transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor});
     const geo = new THREE.PlaneGeometry(2, 2);
     this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.quad = new THREE.Mesh(geo, this.blitMat);
@@ -649,6 +654,7 @@ export class FlintCompositor {
   dispose() {
     this.disposeTarget(this.a);
     this.disposeTarget(this.b);
+    this.disposeTarget(this.motionRT);this.motionRT=null;this.motionMat.dispose();
     this.disposeTarget(this.layerRT);
     this.disposeTarget(this.matteRT);
     this.disposeTarget(this.fxRT);
@@ -676,7 +682,7 @@ export class FlintCompositor {
         i.type === 'adjustment' ||
         i.type === 'group' ||
         i.mask ||
-        (i.type === 'layer' && (i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
+        (i.type === 'layer' && (i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
     );
   }
 
@@ -712,6 +718,19 @@ export class FlintCompositor {
       r.setRenderTarget(prevTarget);
     }
     this.stats.passes++;
+  }
+
+  private renderMotionSamples(opts:RenderOptions,item:LayerPass,layerRT:Target):THREE.Texture|undefined{
+    const samples=item.motionSamples;if(!samples||samples.length<2)return undefined;
+    const r=this.renderer,scale=Math.min(1,1920/Math.max(layerRT.w,layerRT.h),Math.sqrt(2073600/(layerRT.w*layerRT.h))),w=Math.max(2,Math.round(layerRT.w*scale)),h=Math.max(2,Math.round(layerRT.h*scale));
+    if(!this.motionRT||this.motionRT.w!==w||this.motionRT.h!==h){this.disposeTarget(this.motionRT);this.motionRT=this.makeTarget(w,h,false)}
+    const target=this.motionRT;const prev=r.getRenderTarget(),auto=r.autoClear;
+    try{
+      r.setRenderTarget(target.rt);r.setClearColor(0,0);r.clear(true,false,false);r.setRenderTarget(prev);
+      this.motionMat.uniforms.tSrc.value=layerRT.rt.texture;this.motionMat.uniforms.uWeight.value=1/samples.length;
+      for(const sample of samples){try{sample.apply();this.renderObjects({...opts,always:[]},item.objects,layerRT,0);r.autoClear=false;this.drawQuad(this.motionMat,target)}finally{sample.restore();r.autoClear=auto}}
+      return target.rt.texture;
+    }finally{r.autoClear=auto;r.setRenderTarget(prev)}
   }
 
   private drawQuad(material: THREE.Material, target: Target | null) {
@@ -877,8 +896,9 @@ export class FlintCompositor {
       }
 
       const nested=item.type==='group'&&item.children?.length?renderItems(item.children,level+1,this.nestedTargets[level],null):null;
-      if(!nested)this.renderObjects(opts,item.objects,layerRT,0);
-      let layerTex:THREE.Texture=nested?nested.rt.texture:layerRT.rt.texture;
+      const blurred=!nested&&item.type==='layer'?this.renderMotionSamples(opts,item,layerRT):undefined;
+      if(!nested&&!blurred)this.renderObjects(opts,item.objects,layerRT,0);
+      let layerTex:THREE.Texture=nested?nested.rt.texture:blurred||layerRT.rt.texture;
       const maskOrder: MaskOrder = item.maskOrder || 'after';
       const hasMask = !!item.mask;
 
@@ -899,7 +919,7 @@ export class FlintCompositor {
         layerTex = applyEffects(layerTex, itemEffects!);
       }
 
-      if(!nested&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
+      if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
         const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget;
         const u=this.dofMat.uniforms;u.tInput.value=layerTex;u.tDepth.value=layerRT.rt.depthTexture;
         u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);

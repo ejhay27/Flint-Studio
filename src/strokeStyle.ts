@@ -1,7 +1,8 @@
+import {normalizeWidthProfile,type WidthProfile} from './strokeGeometry';
 import {ease} from './groupMotion';
 export type StrokeValues={width:number;dashOffset:number};
 export type StrokeKey=StrokeValues&{frame:number};
-export type StrokeStyle=StrokeValues&{cap:CanvasLineCap;join:CanvasLineJoin;miterLimit:number;dash:number[];paint:'solid'|'linear';colorA:string;colorB:string;angle:number;easing:string;keys:StrokeKey[]};
+export type StrokeStyle=StrokeValues&{cap:CanvasLineCap;join:CanvasLineJoin;miterLimit:number;dash:number[];paint:'solid'|'linear';colorA:string;colorB:string;angle:number;easing:string;keys:StrokeKey[];profile?:WidthProfile};
 export const MAX_STROKE_KEYS=120;
 const clamp=(v:number,a:number,b:number)=>Math.min(b,Math.max(a,v));
 const num=(v:unknown,d:number)=>typeof v==='number'&&Number.isFinite(v)?v:d;
@@ -13,7 +14,7 @@ export function normalizeStrokeStyle(value:unknown,width=3,fill='#ffffff'):Strok
  const v=value as Partial<StrokeStyle>,base=defaultStrokeStyle(width,fill),keys=new Map<number,StrokeKey>();
  if(Array.isArray(v.keys))for(const k of v.keys.slice(0,MAX_STROKE_KEYS))if(k&&Number.isSafeInteger(k.frame)&&Math.abs(k.frame)<=10000000)keys.set(k.frame,{frame:k.frame,...values(k,base.width)});
  const dash=Array.isArray(v.dash)?v.dash.slice(0,16).filter(n=>typeof n==='number'&&Number.isFinite(n)&&n>0).map(n=>clamp(n,.1,4096)):[];
- return {...base,...values(v,base.width),cap:v.cap==='round'||v.cap==='square'?v.cap:'butt',join:v.join==='round'||v.join==='bevel'?v.join:'miter',miterLimit:clamp(num(v.miterLimit,10),1,20),dash,paint:v.paint==='linear'?'linear':'solid',colorA:color(v.colorA,base.colorA),colorB:color(v.colorB,base.colorB),angle:clamp(num(v.angle,0),-36000,36000),easing:['Linear','Ease in','Ease out','Ease in out'].includes(v.easing||'')?v.easing!:'Linear',keys:[...keys.values()].sort((a,b)=>a.frame-b.frame)};
+ return {...base,...values(v,base.width),cap:v.cap==='round'||v.cap==='square'?v.cap:'butt',join:v.join==='round'||v.join==='bevel'?v.join:'miter',miterLimit:clamp(num(v.miterLimit,10),1,20),dash,profile:normalizeWidthProfile(v.profile),paint:v.paint==='linear'?'linear':'solid',colorA:color(v.colorA,base.colorA),colorB:color(v.colorB,base.colorB),angle:clamp(num(v.angle,0),-36000,36000),easing:['Linear','Ease in','Ease out','Ease in out'].includes(v.easing||'')?v.easing!:'Linear',keys:[...keys.values()].sort((a,b)=>a.frame-b.frame)};
 }
 export function strokeAt(s:StrokeStyle,frame:number):StrokeValues{
  const k=s.keys;if(!k.length)return {width:s.width,dashOffset:s.dashOffset};

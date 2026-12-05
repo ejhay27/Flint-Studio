@@ -26,11 +26,11 @@ test('effect animation holds the nearest endpoint instead of extrapolating',asyn
   expect(delta(animated,await pixels(page,[fx]))).toBeLessThan(.1);
 });
 test('certified effect inventory has distinct rendered output and responsive parameters',async({page},info)=>{
-  // 29 entries require 59 full production-page renders. Hosted SwiftShader
+  // 61 entries require 123 full production-page renders. Hosted SwiftShader
   // exhausted the former 2-minute budget during a parameter sample, without
-  // a pixel assertion failure. Bound the whole inventory at 10 minutes;
+  // a pixel assertion failure. Bound the expanded inventory at 30 minutes;
   // fixtures, per-render settle time and every pixel assertion stay unchanged.
-  test.setTimeout(10*60_000);
+  test.setTimeout(30*60_000);
   const base=await pixels(page),outputs:{id:string;pixels:number[];delta:number;parameterDelta:number}[]=[];
   for(const def of EFFECTS){
     const fx=createEffect(def.id);if(def.id==='brightness-contrast')fx.params.brightness=.13;

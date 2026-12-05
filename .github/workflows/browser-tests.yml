@@ -19,6 +19,9 @@ jobs:
       - run: npm run test:unit
 
   browser:
+    # Expanded full production render inventories are deliberately serial.
+    # Bound hosted SwiftShader work without weakening any pixel assertions.
+    timeout-minutes: 150
     runs-on: ubuntu-latest
     needs: unit
     steps:

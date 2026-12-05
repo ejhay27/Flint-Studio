@@ -44,7 +44,7 @@ async function render(page:Page,type:string|null,patch:Record<string,unknown>={}
 }
 
 test('transition inventory certifies rendered classes, aliases and responsive controls',async({page},info)=>{
-  test.setTimeout(1_200_000);
+  test.setTimeout(3_600_000);
   await page.setViewportSize({width:1366,height:768});
   const baseline=await render(page,null),outgoing=await render(page,null,{},0),incoming=await render(page,null,{},1);
   expect(signatureDelta(outgoing,incoming),'fixture sources differ').toBeGreaterThan(10);
@@ -87,8 +87,8 @@ test('transition inventory certifies rendered classes, aliases and responsive co
   };
   await info.attach('transition-inventory-measurements',{body:JSON.stringify(report,null,2),contentType:'application/json'});
   // Discovery output is attached before assertions, so a failure never hides data.
-  expect(TRANSITIONS).toHaveLength(57);
-  expect(groups).toHaveLength(52);
+  expect(TRANSITIONS).toHaveLength(90);
+  expect(groups).toHaveLength(85);
   expect(groups.filter(g=>g.length>1)).toEqual(aliases);
   for(const row of measurements){
     expect(row.sourceDelta,row.id+' differs from untransitioned scene').toBeGreaterThan(.1);

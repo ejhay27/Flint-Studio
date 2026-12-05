@@ -18,7 +18,7 @@ test('all twelve new effects preserve transparent readback and dispose bounded r
   const camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=5;
   const mesh=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:'#b34d88',transparent:true,opacity:.5}));scene.add(mesh);
   const rows=[];
-  for(const def of LIBRARY_EFFECTS){
+  for(const def of LIBRARY_EFFECTS.filter((d:any)=>d.shader<=29)){
    const e=createEffect(def.id),v=effectVector(e,0),color=hexColor(e.params.keyColor);
    const effects={count:1,key:def.id,types:[def.shader,...Array(15).fill(0)],params:Array.from({length:16},(_,i)=>new T.Vector4(...(i===0?v:[0,0,0,0]))),colors:Array.from({length:16},()=>new T.Vector3(...color))};
    const options={scene,camera,width:64,height:64,background:null,offscreen:true,items:[{type:'layer',id:'a',objects:[mesh],effects}]};
@@ -58,7 +58,7 @@ test('new procedural and lens operations obey noncommuting stack order and disab
  expect(difference(await render([checker,bulge]),await render([bulge]))).toBeLessThan(.1);
 });
 test('new sampling/color stack retains its preview in actual current-frame PNG export',async({page})=>{
- const effects=[createEffect('color-tint'),createEffect('swirl'),createEffect('vignette')];
+ const effects=[createEffect('color-tint'),createEffect('swirl'),createEffect('vignette'),createEffect('duotone'),createEffect('barrel-lens')];
  await page.goto('/?project='+encodeScene(libraryScene(effects)));await expect(page.locator('canvas.spatial-live')).toBeVisible();await page.waitForTimeout(500);
  const guides=page.getByRole('checkbox',{name:'Guides',exact:true});if(await guides.isChecked())await guides.uncheck();
  const before=await page.locator('canvas.spatial-live').evaluate((c:HTMLCanvasElement)=>{

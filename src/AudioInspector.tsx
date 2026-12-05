@@ -1,17 +1,7 @@
 import React from 'react';
 import type {Layer} from './workspace';
 import {audioGainAt,audioPanAt} from './audio';
-export function waveformWindow(peaks:number[],sourceSeconds:number,offsetFrames:number,duration:number,fps:number,buckets=100){
- if(!peaks.length||sourceSeconds<=0||duration<=0||fps<=0)return [];
- const n=Math.max(1,Math.min(256,Math.round(buckets)));
- return Array.from({length:n},(_,i)=>{
-  const lo=(offsetFrames+duration*i/n)/fps/sourceSeconds*peaks.length;
-  const hi=(offsetFrames+duration*(i+1)/n)/fps/sourceSeconds*peaks.length;
-  let v=0;
-  for(let j=Math.max(0,Math.floor(lo));j<Math.min(peaks.length,Math.ceil(hi));j++)v=Math.max(v,Number.isFinite(peaks[j])?Math.min(1,Math.max(0,peaks[j])):0);
-  return v;
- });
-}
+import {waveformWindow} from './audioUX';
 export function AudioInspector({layer:l,fps,frame,seek,update,onKey,analyze,busy}:{layer:Layer;fps:number;frame:number;seek:(f:number)=>void;update:(p:Partial<Layer>)=>void;onKey:()=>void;analyze:()=>void;busy:boolean}){
  const local=Math.max(0,Math.min(l.duration-1,frame-l.start)),peaks=waveformWindow(l.peaks||[],l.audioDuration||0,l.audioOffset||0,l.duration,fps);
  const keys=[...(l.audioKeys||[])].sort((a,b)=>a.frame-b.frame);

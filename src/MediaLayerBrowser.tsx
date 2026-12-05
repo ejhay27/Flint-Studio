@@ -10,7 +10,7 @@ export function MediaLayerBrowser(p:Props){
  const rows=useMemo(()=>findLayers(p.layers,query,filter),[p.layers,query,filter]);
  const selected=p.layers.find(l=>l.id===p.selected),index=p.layers.findIndex(l=>l.id===p.selected);
  const finish=()=>{if(editing&&name.trim())p.onRename(editing,name.trim().slice(0,160));setEditing(null)};
- return <div className="media-layer-browser">
+ return <div className="asset-list media-layer-browser">
   <div className="media-browser-tools">
    <div className="search"><Search size={16}/><input aria-label="Search project layers" placeholder="Search media or layers" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Clear layer search" onClick={()=>setQuery('')}><X size={16}/></button>}</div>
    <div className="media-filter" aria-label="Layer collections">{[['media','Media'],['all','All layers'],['image','Images'],['video','Videos'],['audio','Audio']].map(([v,label])=><button key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label}</button>)}</div>

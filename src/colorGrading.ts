@@ -17,7 +17,7 @@ export const GRADING_EFFECTS:EffectDefinition[]=[
 ];
 
 export const LUT_EFFECT:EffectDefinition={id:'grade-lut',name:'3D LUT',category:'Color',description:'Apply an imported SDR 3D CUBE look or built-in warm film look',shader:67,kinds,params:[n('strength','Strength',.8,0,1)]};
-export const COLOR_MATTE:EffectDefinition={id:'color-matte',name:'Color Matte',category:'Keying',description:'Remove a selected background color with adjustable chroma/luminance tolerance, edge softness and spill suppression',shader:66,kinds:['video','image'],params:[{key:'keyColor',label:'Background color',initial:'#00ff00',type:'color'},n('tolerance','Tolerance',.28,0,1),n('softness','Edge softness',.12,.005,.5),n('luma','Luminance weight',.2,0,1),n('spill','Spill suppression',.6,0,1)]};
+export const COLOR_MATTE:EffectDefinition={id:'color-matte',name:'Color Matte',category:'Keying',description:'Key a selected background across lighting changes, with luminance weight, soft edges and color-aware spill suppression',shader:66,kinds:['video','image'],params:[{key:'keyColor',label:'Background color',initial:'#00ff00',type:'color'},n('tolerance','Tolerance',.28,0,1),n('softness','Edge softness',.12,.005,.5),n('luma','Luminance weight',.2,0,1),n('spill','Spill suppression',.6,0,1)]};
 export function gradingEffectVector(effect:EffectInstance,values:Record<string,number|string>):[number,number,number,number]|undefined{
  if(effect.type===LUT_EFFECT.id){const n=Number(values.strength??.8);return [Number.isFinite(n)?Math.max(0,Math.min(1,n)):.8,0,0,0]}
  if(effect.type===COLOR_MATTE.id){const v=COLOR_MATTE.params.filter(p=>p.type!=='color').map(p=>{const x=Number(values[p.key]??p.initial);return Math.max(p.min!,Math.min(p.max!,Number.isFinite(x)?x:Number(p.initial)))});return [v[0],v[1],v[2],v[3]]}
@@ -66,12 +66,24 @@ else if(t==62){
 }else if(t==66){
  vec3 weights=vec3(.2126,.7152,.0722),key=flintEffectColors[i];
  key=mix(key/12.92,pow((key+.055)/1.055,vec3(2.4)),step(vec3(.04045),key));
- float y=dot(c.rgb,weights),ky=dot(key,weights);
- vec3 chroma=c.rgb-vec3(y),kc=key-vec3(ky);
- float dist=sqrt(dot(chroma-kc,chroma-kc)+p.z*(y-ky)*(y-ky));
+ // Normalize chromatic screen colors by their peak intensity so a
+ // shadowed green screen is still green, not an unrelated dark RGB color.
+ // Neutral keys instead use absolute RGB distance (black/white/gray).
+ vec3 rgb=clamp(c.rgb,0.0,1.0);
+ float y=dot(rgb,weights),ky=dot(key,weights);
+ float peak=max(rgb.r,max(rgb.g,rgb.b)),kp=max(key.r,max(key.g,key.b));
+ float sat=kp-min(key.r,min(key.g,key.b));
+ vec3 chroma=rgb-vec3(y),kc=key-vec3(ky);
+ vec3 rel=rgb/max(.015,peak),kr=key/max(.015,kp);
+ vec3 delta=rel-kr;
+ float chromatic=sqrt(dot(delta,delta)+p.z*(y-ky)*(y-ky));
+ float neutral=length(rgb-key);
+ float dist=mix(neutral,chromatic,smoothstep(.015,.12,sat));
  float keep=smoothstep(p.x,p.x+max(.005,p.y),dist);
+ // Spill suppression follows the actual key color rather than assuming
+ // green, and has no influence for a neutral key.
  float projection=max(0.0,dot(chroma,kc)/max(.0001,dot(kc,kc)));
- c.rgb=clamp(c.rgb-kc*projection*p.w*(1.0-smoothstep(p.x,p.x+max(.005,p.y)*3.0,dist)),0.0,1.0);
+ c.rgb=clamp(rgb-kc*projection*p.w*(1.0-smoothstep(p.x,p.x+max(.005,p.y)*3.0,dist)),0.0,1.0);
  c.a*=keep;
 }else if(t==67){
  vec3 v=clamp(c.rgb,0.0,1.0);

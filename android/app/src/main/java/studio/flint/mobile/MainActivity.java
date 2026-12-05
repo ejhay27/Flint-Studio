@@ -167,7 +167,7 @@ public final class MainActivity extends Activity {
                     String failure=null;
                     try{s.out.write(bytes);}catch(IOException e){failure="Write failed; output may be incomplete";}
                     final String err=failure;
-                    runOnUiThread(()->{s.busy=false;if(err==null){s.written+=bytes.length;reply(proxy,request,true,null);}else{closeAsync(s);reply(proxy,request,false,err);}});
+                    runOnUiThread(()->{if(destroyed)return;s.busy=false;if(err==null){s.written+=bytes.length;reply(proxy,request,true,null);}else{closeAsync(s);reply(proxy,request,false,err);}});
                 });
             }else if("finish".equals(op)||"abort".equals(op)){
                 boolean complete="finish".equals(op)&&s.written==s.size&&s.out!=null;
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
                     String failure=complete?null:"Save cancelled or incomplete; check the destination";
                     try{if(s.out!=null){s.out.flush();s.out.close();s.out=null;}}catch(IOException e){failure="Close failed; output may be incomplete";}
                     final String err=failure;
-                    runOnUiThread(()->{if(save==s)save=null;reply(proxy,request,err==null,err);});
+                    runOnUiThread(()->{if(destroyed)return;if(save==s)save=null;reply(proxy,request,err==null,err);});
                 });
             }else throw new IOException("Unknown operation");
         }catch(Exception e){reply(proxy,id,false,e.getMessage()==null?"Save failed":e.getMessage());}
@@ -206,7 +206,7 @@ public final class MainActivity extends Activity {
                 try{s.out=getContentResolver().openOutputStream(uri,"wt");if(s.out==null)throw new IOException();}
                 catch(Exception e){failure="Cannot open selected destination";}
                 final String err=failure;
-                runOnUiThread(()->{s.busy=false;if(err!=null){closeAsync(s);reply(s.beginReply,s.id,false,err);}else reply(s.beginReply,s.id,true,null);});
+                runOnUiThread(()->{if(destroyed)return;s.busy=false;if(err!=null){closeAsync(s);reply(s.beginReply,s.id,false,err);}else reply(s.beginReply,s.id,true,null);});
             });
         }
     }

@@ -1,3 +1,4 @@
+import {hasPresets} from './animationPresets';
 import {hasExpressions} from './motionExpressions';
 import {composeGroupPose,sampleLayerPose} from './groupMotion';
 export {composeGroupPose} from './groupMotion';
@@ -19,11 +20,11 @@ export function ungroupLayers(layers:Layer[],groupId:string,width:number,height:
  if(!g||g.kind!=='group')throw Error('Select a group layer.');
  const children=layers.filter(l=>l.parentId===g.id);
  if(g.locked||children.some(l=>l.locked))throw Error('Unlock the group and its children before ungrouping.');
- if(hasExpressions(g.motionExpressions)||g.motionPath?.enabled||g.groupIsolation||g.rotationX||g.rotationY||g.keys.some(k=>k.rotationX||k.rotationY)||g.effects?.length||g.masks?.length||g.beatSync||g.trackAttach?.enabled||g.stabilize?.enabled||g.trackMatte||g.cornerPin?.enabled)
+ if(hasPresets(g.animationPresets)||hasExpressions(g.motionExpressions)||g.motionPath?.enabled||g.groupIsolation||g.rotationX||g.rotationY||g.keys.some(k=>k.rotationX||k.rotationY)||g.effects?.length||g.masks?.length||g.beatSync||g.trackAttach?.enabled||g.stabilize?.enabled||g.trackMatte||g.cornerPin?.enabled)
   throw Error('This group has 3D tilt or compositing settings. Reset those or use a pre-composition before ungrouping.');
  if((g.rotation||g.keys.some(k=>k.rotation))&&(children.some(l=>l.rotationX||l.rotationY||l.keys.some(k=>k.rotationX||k.rotationY))))throw Error('Ungrouping rotated 3D children requires transform baking.');
  const transformed=g.keys.length>0||g.x!==width/2||g.y!==height/2||g.z!==0||g.scale!==1||g.rotation!==0||g.opacity!==1;
- if(transformed&&children.some(l=>hasExpressions(l.motionExpressions)||l.motionPath?.enabled||l.trackAttach?.enabled||l.stabilize?.enabled||l.beatSync||l.textAnimations?.some(a=>a.enabled)||l.booleanLink))throw Error('Ungrouping motion-linked children requires transform baking.');
+ if(transformed&&children.some(l=>hasPresets(l.animationPresets)||hasExpressions(l.motionExpressions)||l.motionPath?.enabled||l.trackAttach?.enabled||l.stabilize?.enabled||l.beatSync||l.textAnimations?.some(a=>a.enabled)||l.booleanLink))throw Error('Ungrouping motion-linked children requires transform baking.');
  if(g.keys.length){
   if(!Number.isSafeInteger(totalFrames)||!totalFrames||totalFrames<1)throw Error('Group animation baking requires a valid composition frame count.');
   if(totalFrames*children.length>20000)throw Error('Animated ungroup exceeds the 20,000-key mobile safety limit. Shorten the composition or use a pre-composition.');

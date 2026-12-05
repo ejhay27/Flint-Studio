@@ -1,3 +1,4 @@
+import {applyPresets} from './animationPresets';
 import {applyDrivers,loopFrame} from './motionExpressions';
 import {applyMotionPath} from './motionPath';
 import type {Layer} from './workspace';
@@ -14,13 +15,13 @@ function sampleLocalPose(layer:Layer,frame:number):GroupPose{
 }
 export function sampleLayerPose(layer:Layer,frame:number,layers:Layer[]=[],fps=30):GroupPose{
  const base=sampleLocalPose(layer,frame),drivers=layer.motionExpressions?.drivers;
- if(!drivers?.length)return base;
  const rate=Math.max(1,fps),seconds=(frame-layer.start)/rate;
- return applyDrivers(base,drivers,seconds,id=>{
+ const result=drivers?.length?applyDrivers(base,drivers,seconds,id=>{
   const target=layers.find(l=>l.id===id&&l.id!==layer.id&&l.parentId===layer.parentId&&!['audio','camera','adjustment'].includes(l.kind));
   if(!target)return undefined;const pose=sampleLocalPose(target,frame);
-  return applyDrivers(pose,target.motionExpressions?.drivers||[],(frame-target.start)/rate,()=>undefined,true);
- });
+  return applyPresets(applyDrivers(pose,target.motionExpressions?.drivers||[],(frame-target.start)/rate,()=>undefined,true),target.animationPresets,frame,target.start,target.duration,rate);
+ }):base;
+ return applyPresets(result,layer.animationPresets,frame,layer.start,layer.duration,rate);
 }
 export function composeGroupPose<T extends GroupPose>(group:GroupPose,child:T,width:number,height:number):T{
  const a=group.rotation*Math.PI/180,s=group.scale||1,x=(child.x-width/2)*s,y=(child.y-height/2)*s;

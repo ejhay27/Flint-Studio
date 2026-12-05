@@ -20,6 +20,7 @@ export type MaskPathKey = {
   easing?: string;
   handleIn?: number;
   handleOut?: number;
+  generated?: boolean;
 };
 
 export type Mask = {
@@ -691,7 +692,7 @@ export function editMaskPath(mask: Mask, frame: number, points: MaskPoint[], aut
   if (!autoKey || !mask.keys.length) return { ...mask, points: edited };
   const previous = mask.keys.find(k => k.frame === frame);
   const closed = maskPathAt(mask, frame).closed;
-  const key: MaskPathKey = { ...previous, frame, points: edited, closed };
+  const key: MaskPathKey = { ...previous, frame, points: edited, closed, ...(previous?.generated?{generated:false}:{}) };
   return { ...mask, keys: [...mask.keys.filter(k => k.frame !== frame), key].sort((a,b) => a.frame-b.frame) };
 }
 

@@ -1,3 +1,6 @@
+import {propagateRoto,refineRotoAlpha} from './rotoscoping';
+import {maskPathAt,buildMaskPath,maskCentroid,bakeMaskKey,type Mask} from './masking';
+import {evaluatedMask} from './maskProperties';
 /* Flint Studio — Phase 6 "Flint Trace" workspace.
  * Real analysis only: frames are seeked and read from the actual footage, the
  * tracker is NCC template matching with corner-based feature placement, roto
@@ -24,7 +27,7 @@ type AnyLayer = {
   y: number;
   scale: number;
   rotation: number;
-  masks?: any[];
+  masks?: Mask[];
   track?: TrackData;
   trackAttach?: TrackAttach;
   stabilize?: StabilizeData;
@@ -85,6 +88,8 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
   const [showMask, setShowMask] = useState(true);
   const [brush, setBrush] = useState(24);
   const [segMode, setSegMode] = useState<'balanced' | 'fast' | 'high'>('balanced');
+  const [rotoId,setRotoId]=useState(''),[rotoConfidence,setRotoConfidence]=useState(.8),[edgeRadius,setEdgeRadius]=useState(3),[edgeStrength,setEdgeStrength]=useState(.8),[segmentBrush,setSegmentBrush]=useState<'fg'|'bg'>('fg');
+  const rotoMask=layer.masks?.find(m=>m.id===rotoId)||layer.masks?.find(m=>!m.brush);
   const cancelRef = useRef(false);
   const strokesRef = useRef<{ x: number; y: number; erase: boolean }[]>([]);
   const brushLayerRef = useRef<HTMLCanvasElement | null>(null);
@@ -176,30 +181,15 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
         });
       }
     }
-    if (showMask && layer.masks?.length) {
-      const m = layer.masks[0];
-      if (m?.points?.length) {
-        const sx = c.width / project.width, sy = c.height / project.height;
-        ctx.strokeStyle = '#f0f0f0';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        m.points.forEach((pt: any, i: number) => {
-          const x = pt.x * sx, y = pt.y * sy;
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        });
-        if (m.closed) ctx.closePath();
-        ctx.stroke();
-        ctx.setLineDash([]);
-        m.points.forEach((pt: any) => {
-          ctx.fillStyle = '#111'; ctx.strokeStyle = '#f5f5f5';
-          ctx.beginPath(); ctx.rect(pt.x * sx - 3, pt.y * sy - 3, 6, 6); ctx.fill(); ctx.stroke();
-        });
-      }
+    if(showMask&&rotoMask&&!rotoMask.brush){
+      const m=evaluatedMask(rotoMask,playhead),{points,closed}=maskPathAt(m,playhead),ctr=maskCentroid(points);
+      ctx.save();ctx.scale(c.width/project.width,c.height/project.height);ctx.translate(ctr.x+m.x,ctr.y+m.y);ctx.rotate(m.rotation*Math.PI/180);ctx.scale(m.scale,m.scale);ctx.translate(-ctr.x,-ctr.y);
+      ctx.strokeStyle='#f0f0f0';ctx.lineWidth=1.5*project.width/c.width/Math.max(.01,m.scale);ctx.setLineDash([6*project.width/c.width,4*project.width/c.width]);ctx.stroke(buildMaskPath(points,closed));ctx.setLineDash([]);
+      const r=3*project.width/c.width/Math.max(.01,m.scale);for(const p of points){ctx.fillStyle='#151923';ctx.strokeStyle='#f5f5f5';ctx.fillRect(p.x-r,p.y-r,r*2,r*2);ctx.strokeRect(p.x-r,p.y-r,r*2,r*2)}ctx.restore();
     }
     const brushCanvas = brushLayerRef.current;
     if (brushCanvas) ctx.drawImage(brushCanvas, 0, 0, c.width, c.height);
-  }, [layer, playhead, showMask, project.width, project.height, brushDirty, compare]);
+  }, [layer, playhead, showMask, project.width, project.height, brushDirty, compare,rotoMask]);
 
   /* ---------------------------------------------------------------- */
   /* Tracking                                                          */
@@ -318,43 +308,15 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
   /* Mask propagation (rotoscoping)                                    */
   /* ---------------------------------------------------------------- */
 
-  const propagateMask = useCallback(async (direction: 1 | -1) => {
-    const m = layer.masks?.[0];
-    if (!m) { onNotice('Add a mask in the inspector first'); return; }
-    const track = layer.track;
-    if (!track || track.frames.length < 2) { onNotice('Track the footage before propagating a mask'); return; }
-    const ordered = [...track.frames].sort((a, b) => a.frame - b.frame);
-    const startIdx = ordered.findIndex(f => f.frame === playhead);
-    if (startIdx < 0) { onNotice('No tracking data at this frame'); return; }
-    const keys = [...(m.keys || [])];
-    let pts = (m.keys.find((k: any) => k.frame === playhead)?.points || m.points).map((p: any) => ({ ...p }));
-    let idx = startIdx;
-    while (idx + direction >= 0 && idx + direction < ordered.length) {
-      const a = ordered[idx], b = ordered[idx + direction];
-      // work in project pixels so rotation is not distorted by aspect ratio
-      const sx = project.width, sy = project.height;
-      const from = a.points.map(p => ({ x: p.nx * sx, y: p.ny * sy }));
-      const to = b.points.map(p => ({ x: p.nx * sx, y: p.ny * sy }));
-      const sim = solveSimilarity(from, to);
-      const cfx = from.reduce((s, p) => s + p.x, 0) / Math.max(1, from.length);
-      const cfy = from.reduce((s, p) => s + p.y, 0) / Math.max(1, from.length);
-      const ctx2 = to.reduce((s, p) => s + p.x, 0) / Math.max(1, to.length);
-      const cty = to.reduce((s, p) => s + p.y, 0) / Math.max(1, to.length);
-      const cos = Math.cos(sim.rotation), sin = Math.sin(sim.rotation);
-      pts = pts.map((p: any) => {
-        const ax = (p.x - cfx) * sim.scale;
-        const ay = (p.y - cfy) * sim.scale;
-        return { ...p, x: ax * cos - ay * sin + ctx2, y: ax * sin + ay * cos + cty };
-      });
-      const existing = keys.findIndex((k: any) => k.frame === b.frame);
-      const key = { frame: b.frame, points: pts.map((p: any) => ({ ...p })), closed: m.closed };
-      if (existing >= 0) keys[existing] = key; else keys.push(key);
-      idx += direction;
-    }
-    keys.sort((a: any, b: any) => a.frame - b.frame);
-    onLayer({ masks: (layer.masks || []).map(x => (x.id === m.id ? { ...x, keys } : x)) });
-    onNotice(`Mask propagated ${direction > 0 ? 'forward' : 'backward'} across ${Math.abs(idx - startIdx)} frames`);
-  }, [layer, playhead, project.width, project.height, onLayer, onNotice]);
+  const propagateMask = (direction:1|-1) => {
+    if(!rotoMask||layer.locked)return onNotice('Select an unlocked vector mask.');
+    if(!layer.track?.frames.length)return onNotice('Track the footage first.');
+    try{const result=propagateRoto(rotoMask,layer.track.frames,playhead,direction,project.width,project.height,rotoConfidence);
+      if(!result.added)return onNotice(result.stoppedAt===undefined?'No additional tracked frames in this direction.':'Tracking confidence too low at frame '+result.stoppedAt+'. Correct or retrack there.');
+      onLayer({masks:(layer.masks||[]).map(m=>m.id===rotoMask.id?{...m,keys:result.keys}:m)});
+      onNotice('Propagated '+result.added+' editable path keys'+(result.stoppedAt===undefined?'':' · stopped at frame '+result.stoppedAt));
+    }catch(e){onNotice(e instanceof Error?e.message:String(e))}
+  };
 
   /* ---------------------------------------------------------------- */
   /* Object removal                                                    */
@@ -402,47 +364,48 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
     if (!preview || !media) return;
     if (!fgStrokes.current.length) { onNotice('Mark the subject with the foreground brush first'); return; }
     const w = segMode === 'fast' ? 240 : segMode === 'balanced' ? 400 : 640;
-    const h = Math.round(w * preview.height / Math.max(1, preview.width));
+    const scale=Math.min(1,720/Math.max(w,w*preview.height/Math.max(1,preview.width))),sw=Math.max(8,Math.round(w*scale)),h=Math.max(8,Math.round(sw*preview.height/Math.max(1,preview.width)));
     const small = document.createElement('canvas');
-    small.width = w; small.height = h;
+    small.width = sw; small.height = h;
     const sctx = small.getContext('2d', { willReadFrequently: true });
     if (!sctx) return;
-    sctx.drawImage(preview, 0, 0, w, h);
-    const img = sctx.getImageData(0, 0, w, h);
+    sctx.drawImage(preview, 0, 0, sw, h);
+    const img = sctx.getImageData(0, 0, sw, h);
     const sampleAt = (pts: { x: number; y: number }[]) => pts.flatMap(p => {
-      const cx = Math.round(p.x * w), cy = Math.round(p.y * h);
+      const cx = Math.round(p.x * sw), cy = Math.round(p.y * h);
       const out: { r: number; g: number; b: number }[] = [];
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const x = Math.max(0, Math.min(w - 1, cx + dx)), y = Math.max(0, Math.min(h - 1, cy + dy));
-        const i = (y * w + x) * 4;
+        const x = Math.max(0, Math.min(sw - 1, cx + dx)), y = Math.max(0, Math.min(h - 1, cy + dy));
+        const i = (y * sw + x) * 4;
         out.push({ r: img.data[i], g: img.data[i + 1], b: img.data[i + 2] });
       }
       return out;
     });
     const model = buildColorModel(img, sampleAt(fgStrokes.current), sampleAt(bgStrokes.current.length ? bgStrokes.current : [{ x: 0.02, y: 0.02 }, { x: 0.98, y: 0.98 }]));
-    const alpha = segmentByColorModel(img, model, segMode === 'high' ? 3 : 2, 0.5);
+    const raw = segmentByColorModel(img, model, segMode === 'high' ? 3 : 2, 0.5);
+    const alpha=refineRotoAlpha(img,raw,edgeRadius,edgeStrength);
     const out = document.createElement('canvas');
     out.width = project.width; out.height = project.height;
     const octx = out.getContext('2d');
     if (!octx) return;
     const tmp = document.createElement('canvas');
-    tmp.width = w; tmp.height = h;
+    tmp.width = sw; tmp.height = h;
     const tctx = tmp.getContext('2d');
     if (!tctx) return;
-    const id = tctx.createImageData(w, h);
+    const id = tctx.createImageData(sw, h);
     id.data.set(alpha);
     // make it a white alpha matte
     for (let i = 0; i < id.data.length; i += 4) { id.data[i] = 255; id.data[i + 1] = 255; id.data[i + 2] = 255; }
     tctx.putImageData(id, 0, 0);
-    featherMaskAlpha(tctx, w, h, 1);
+    if(!edgeRadius)featherMaskAlpha(tctx, sw, h, 1);
     octx.drawImage(tmp, 0, 0, out.width, out.height);
     onAddLayer('image', {
       name: `${layer.name} matte`, src: out.toDataURL('image/png'),
-      start: layer.start, duration: layer.duration,
+      start: playhead, duration: isImage?Math.max(1,layer.start+layer.duration-playhead):1,
       x: project.width / 2, y: project.height / 2,
     });
-    onNotice('Subject matte generated from colour model — set it as a luminance/alpha matte in the inspector');
-  }, [media, segMode, project.width, project.height, layer.name, layer.start, layer.duration, onAddLayer, onNotice]);
+    onNotice('Refined alpha matte generated for this frame. Use it as an alpha track matte.');
+  }, [media, segMode, edgeRadius,edgeStrength,isImage,playhead,project.width, project.height, layer.name, layer.start, layer.duration, onAddLayer, onNotice]);
 
   /* ---------------------------------------------------------------- */
   /* Stabilisation                                                     */
@@ -531,7 +494,7 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
       strokeMask(ctx, pt.x * canvas!.width, pt.y * canvas!.height, Math.max(2, r), erase || tool === 'segment' ? erase : false);
       if (tool === 'segment') {
         const store = erase ? bgStrokes : fgStrokes;
-        store.current.push(pt);
+        if(store.current.length<4096)store.current.push({x:Math.max(0,Math.min(1,pt.x)),y:Math.max(0,Math.min(1,pt.y))});
       }
       setBrushDirty(d => d + 1);
     };
@@ -541,9 +504,9 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
       if (!rect) return;
       paint({ x: (ev.clientX - rect.left) / Math.max(1, rect.width), y: (ev.clientY - rect.top) / Math.max(1, rect.height) });
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);window.removeEventListener('pointercancel',up); };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up, { once: true });
+    window.addEventListener('pointerup', up, { once: true });window.addEventListener('pointercancel',up,{once:true});
   };
 
   /* ---------------------------------------------------------------- */
@@ -607,7 +570,7 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
               className="trace-overlay"
               onPointerDown={e => {
                 if (tool === 'remove') startPaint(e, false);
-                else if (tool === 'segment') startPaint(e, e.altKey);
+                else if (tool === 'segment') startPaint(e, e.altKey||segmentBrush==='bg');
               }}
             />
             {compare && <div className="trace-compare-tag">ORIGINAL</div>}
@@ -675,11 +638,14 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
                 <button onClick={() => propagateMask(-1)} disabled={tracking}>Back</button>
               </span>
             </div>
+            <div className="trace-row"><label>Mask<select value={rotoMask?.id||''} onChange={e=>setRotoId(e.target.value)}>{(layer.masks||[]).filter(m=>!m.brush).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><label>Min confidence<input type="number" min="0" max="1" step=".05" value={rotoConfidence} onChange={e=>setRotoConfidence(Math.max(0,Math.min(1,+e.target.value)))}/></label></div>
             <div className="trace-row">
-              <button onClick={() => { onLayer({ masks: layer.masks?.length ? layer.masks : undefined }); onSelectMask(layer.masks?.[0]?.id || ''); }}>Edit mask</button>
-              <button onClick={() => onSelectMask(layer.masks?.[0]?.id || '')}><Crosshair size={12} />Select mask</button>
+              <button disabled={!rotoMask||!!rotoMask.locked||!!layer.locked} onClick={()=>{if(!rotoMask)return;onLayer({masks:(layer.masks||[]).map(m=>m.id===rotoMask.id?{...m,keys:bakeMaskKey(m,playhead).keys}:m)});onNotice('Manual correction key saved')}}>Key correction</button>
+              <button disabled={!rotoMask||!!rotoMask.locked||!!layer.locked} onClick={()=>{if(rotoMask){onSelectMask(rotoMask.id);onClose()}}}><Crosshair size={12}/>Edit mask points</button>
+              <button disabled={!rotoMask||!!rotoMask.locked||!!layer.locked} onClick={()=>{if(rotoMask)onLayer({masks:(layer.masks||[]).map(m=>m.id===rotoMask.id?{...m,keys:m.keys.filter(k=>!k.generated)}:m)})}}>Clear generated keys</button>
             </div>
-            <p className="trace-hint">Propagation warps the current mask with the per-frame similarity solved from tracked features; it preserves path topology and writes editable mask keys.</p>
+            {rotoMask&&<div className="trace-row"><span>{rotoMask.keys.filter(k=>!k.generated).length} correction · {rotoMask.keys.filter(k=>k.generated).length} generated</span><button onClick={()=>{const k=rotoMask.keys.filter(k=>!k.generated&&k.frame<playhead).at(-1);if(k)onSeek(k.frame)}}>Previous correction</button><button onClick={()=>{const k=rotoMask.keys.find(k=>!k.generated&&k.frame>playhead);if(k)onSeek(k.frame)}}>Next correction</button></div>}
+            <p className="trace-hint">Propagate from a tracked frame. Low-confidence or recovered features stop propagation; manual keys are preserved as new reference points. Similarity motion is not full subject deformation.</p>
           </section>
 
           <section className="trace-section">
@@ -706,7 +672,7 @@ export default function TracePanel({ layer, project, playhead, onClose, onLayer,
               </select>
               <button onClick={() => { fgStrokes.current = []; bgStrokes.current = []; brushLayerRef.current = null; setBrushDirty(d => d + 1); }}>Clear strokes</button>
             </div>
-            <p className="trace-hint">Paint the subject (drag) and the background (Alt-drag). This uses a locally computed colour/edge model with spatial refinement — accurate for distinct subjects, weaker on low-contrast edges. Manual masks remain available.</p>
+            <div className="trace-row"><button className={segmentBrush==='fg'?'chosen':''} onClick={()=>{setSegmentBrush('fg');setTool('segment')}}>Foreground brush</button><button className={segmentBrush==='bg'?'chosen':''} onClick={()=>{setSegmentBrush('bg');setTool('segment')}}>Background brush</button></div><label className="trace-slider">Edge radius<input type="range" min="0" max="6" step="1" value={edgeRadius} onChange={e=>setEdgeRadius(+e.target.value)}/></label><label className="trace-slider">Edge refinement<input type="range" min="0" max="1" step=".05" value={edgeStrength} onChange={e=>setEdgeStrength(+e.target.value)}/></label><p className="trace-hint">Mark subject and background with separate brushes. Local color-guided alpha refinement helps soft edges and fine detail when colors are distinguishable. Video mattes are generated for the current frame only.</p>
           </section>
 
           <section className="trace-section">

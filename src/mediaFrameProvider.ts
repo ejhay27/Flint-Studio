@@ -106,6 +106,7 @@ export class FrameCache<T> {
       this.used -= existing.bytes;
       this.map.delete(key);
     }
+    if(bytes>this.budgetBytes)return;
     this.map.set(key, { value, bytes });
     this.used += bytes;
     for (const [k, entry] of this.map) {
@@ -146,6 +147,7 @@ export class VideoFrameProvider {
   private onSeeked = () => this.settle(null);
   private onError = () => this.settle(new MediaFrameError('Video element failed while seeking'));
   private static registry = new WeakMap<VideoLike, VideoFrameProvider>();
+  static release(video:VideoLike){const provider=this.registry.get(video);if(provider){provider.dispose();this.registry.delete(video)}}
   /** One provider per video element so seeks never interleave. */
   static for(video: VideoLike, timeoutMs = 4000) {
     let p = VideoFrameProvider.registry.get(video);
@@ -229,6 +231,7 @@ export class VideoFrameProvider {
 
   dispose() {
     this.disposed = true;
+    if(VideoFrameProvider.registry.get(this.video)===this)VideoFrameProvider.registry.delete(this.video);
     for (const w of this.queue) {
       clearTimeout(w.timer);
       w.reject(new MediaFrameError('Provider disposed'));

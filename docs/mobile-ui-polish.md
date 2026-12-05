@@ -20,3 +20,16 @@ new styling and UI flow have not been verified in a built APK or visually
 reviewed on physical devices. The media-import crash hotfix remains a release
 blocker pending device verification. The latest CI run must validate both
 changes before alpha distribution.
+
+## Editing workflow refinement
+
+Timeline ruler intervals adapt to zoom and visible range; layer icons and
+subtle clip colors distinguish media types. The phone toolbar exposes direct
+import and keyframe shortcuts. The transform value graph samples the existing
+easing function, displays labeled axes and playhead, and has larger touch hit
+targets. Key moves are constrained to the clip and adjacent keyframes. The
+transform speed graph estimates absolute velocity in units/second and is
+read-only; video retiming remains editable in the separate speed curve editor.
+Previous/next/add/remove key controls are explicit. Unit and browser tests
+cover ruler spacing, bounded key moves, shortcut and graph modes. Visual
+review, actual touch tests and latest APK build are pending CI/device checks.

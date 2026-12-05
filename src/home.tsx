@@ -12,12 +12,13 @@ type Modal={kind:'new'|'settings'}|{kind:'rename'|'delete';entry:LibraryEntry};
 const contentSignature=(p:Project)=>JSON.stringify(p,(k,v)=>k==='src'&&typeof v==='string'&&v.startsWith('blob:')?'browser-local-source':v);
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 function DimensionFields({value,onChange}:{value:Defaults;onChange:(v:Defaults)=>void}) {
-  return <div className="library-dimensions">
+  const presets=[{name:'Landscape',width:1920,height:1080},{name:'Portrait',width:1080,height:1920},{name:'Square',width:1080,height:1080}];
+  return <><div className="library-presets" aria-label="Composition format">{presets.map(p=><button key={p.name} type="button" aria-pressed={value.width===p.width&&value.height===p.height} onClick={()=>onChange({...value,width:p.width,height:p.height})}>{p.name}</button>)}</div><div className="library-dimensions">
     <label>Width<input required type="number" min="16" max="16384" value={value.width} onChange={e=>onChange({...value,width:+e.target.value})}/></label>
     <label>Height<input required type="number" min="16" max="16384" value={value.height} onChange={e=>onChange({...value,height:+e.target.value})}/></label>
     <label>Frame rate<select aria-label="Frame rate" value={value.fps} onChange={e=>onChange({...value,fps:+e.target.value})}>{[24,25,30,50,60,120].map(n=><option key={n} value={n}>{n} fps</option>)}</select></label>
     <label>Duration (s)<input required type="number" min="1" max="86400" value={value.duration} onChange={e=>onChange({...value,duration:+e.target.value})}/></label>
-  </div>;
+  </div></>;
 }
 export default function Studio() {
   const [entries,setEntries]=useState<LibraryEntry[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[session,setSession]=useState<LibraryEntry|null>(null);

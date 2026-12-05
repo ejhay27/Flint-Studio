@@ -16,13 +16,13 @@ function sampleScene(ctx:CanvasRenderingContext2D,t:number){
 }
 export function DemoDialog({item,onClose,onApply,locked}:{item:DemoItem;onClose:()=>void;onApply:(s:DemoStrength)=>void;locked:boolean}){
  const [strength,setStrength]=useState<DemoStrength>('default'),[playing,setPlaying]=useState(true),[error,setError]=useState(''),[compare,setCompare]=useState(false);
- const canvas=useRef<HTMLCanvasElement>(null),gpuHost=useRef<HTMLDivElement>(null),video=useRef<HTMLVideoElement>(null),clock=useRef(0),playingRef=useRef(true),compareRef=useRef(false),[streaming,setStreaming]=useState(false);
+ const canvas=useRef<HTMLCanvasElement>(null),video=useRef<HTMLVideoElement>(null),clock=useRef(0),playingRef=useRef(true),compareRef=useRef(false),[streaming,setStreaming]=useState(false);
  useEffect(()=>{playingRef.current=playing},[playing]);useEffect(()=>{compareRef.current=compare},[compare]);
  useEffect(()=>{
   const c=canvas.current,g=c?.getContext('2d');if(!c||!g)return;
   let raf=0,last=0,prev=0,stopped=false,cleanup=()=>{},stream:MediaStream|undefined;
   setError('');setStreaming(false);clock.current=0;
-  let render=(t:number)=>{sampleScene(g,t)};
+  let period=3;let render=(t:number)=>{sampleScene(g,t)};
   if(item.kind==='effect'){
    let renderer:THREE.WebGLRenderer|undefined,comp:FlintCompositor|undefined,texture:THREE.CanvasTexture|undefined,geo:THREE.PlaneGeometry|undefined,mat:THREE.MeshBasicMaterial|undefined;
    cleanup=()=>{comp?.dispose();geo?.dispose();mat?.dispose();texture?.dispose();renderer?.dispose();renderer?.forceContextLoss()};
@@ -37,13 +37,12 @@ export function DemoDialog({item,onClose,onApply,locked}:{item:DemoItem;onClose:
     render=t=>{sampleScene(sg,t);if(fx.type==='chroma-key'){sg.fillStyle='#00ff00';sg.fillRect(0,0,50,H)}texture!.needsUpdate=true;params[0].set(...effectVector(fx,Math.round(t*FPS)));pack.frame=t;comp!.render({scene,camera,items:[{type:'layer',id:'demo',objects:[mesh],effects:compareRef.current?null:pack}],width:W,height:H,background:'#161b23'});if(comp!.stats.shaderErrors.length)throw Error('Effect shader preview unavailable');g.clearRect(0,0,W,H);g.drawImage(surface,0,0,W,H)};
    }catch(e){cleanup();cleanup=()=>{};setError('This effect preview requires a working GPU renderer.');render=t=>sampleScene(g,t)}
   }else if(item.kind==='text'){
-   const anim=textPreset(newTextAnimation(item.def.id,0),strength),layer={text:'Flint Studio',color:'#f5eae0',fontSize:34,fontWeight:700,fontFamily:'sans-serif',textAlign:'center' as const,textAnimations:[anim]};
+   const anim=textPreset(newTextAnimation(item.def.id,0),strength);period=Math.max(3,anim.duration/FPS+.7);const layer={text:'Flint Studio',color:'#f5eae0',fontSize:34,fontWeight:700,fontFamily:'sans-serif',textAlign:'center' as const,textAnimations:[anim]};
    render=t=>{g.fillStyle='#202633';g.fillRect(0,0,W,H);const f=Math.round(t*FPS),a=evaluateText(layer,0,0,1,0,1,f,FPS);g.save();g.translate(W/2+a.x,H/2+a.y);g.globalAlpha=Math.max(0,Math.min(1,a.opacity));g.rotate(a.rotation*Math.PI/180);g.scale(a.scale*Math.cos(a.rotationY*Math.PI/180),a.scale*Math.cos(a.rotationX*Math.PI/180));renderText(g,layer,W,H,W,H,f,FPS);g.restore()};
   }else{
-   const preset=motionPreset(item.preset,strength);
-   render=t=>{g.fillStyle='#202633';g.fillRect(0,0,W,H);const pose=applyPresets({x:W/2,y:H/2,scale:1,rotation:0,opacity:1},{[item.slot]:preset},Math.round(t*FPS),0,Math.max(2,Math.round((item.slot==='loop'?Math.max(3,preset.duration):Math.max(3,preset.duration+.5))*FPS)),FPS);g.save();g.translate(pose.x,pose.y);g.rotate(pose.rotation*Math.PI/180);g.scale(pose.scale,pose.scale);g.globalAlpha=pose.opacity;g.fillStyle='#a4bdff';g.beginPath();g.roundRect(-36,-36,72,72,12);g.fill();g.restore()};
+   const preset=motionPreset(item.preset,strength);period=Math.min(121,Math.max(3,preset.duration+.5));
+   render=t=>{g.fillStyle='#202633';g.fillRect(0,0,W,H);const pose=applyPresets({x:W/2,y:H/2,scale:1,rotation:0,opacity:1},{[item.slot]:preset},Math.round(t*FPS),0,Math.max(2,Math.round(period*FPS)),FPS);g.save();g.translate(pose.x,pose.y);g.rotate(pose.rotation*Math.PI/180);g.scale(pose.scale,pose.scale);g.globalAlpha=pose.opacity;g.fillStyle='#a4bdff';g.beginPath();g.roundRect(-36,-36,72,72,12);g.fill();g.restore()};
   }
-  const period=item.kind==='motion'?Math.min(120,Math.max(3,item.preset.duration*1.3)):3;
   const draw=(now:number)=>{if(stopped)return;if(!last)last=now;const dt=Math.min(.1,(now-last)/1000);last=now;if(playingRef.current)clock.current=(clock.current+dt)%period;if(now-prev>=1000/FPS){prev=now;try{render(clock.current)}catch{setError('Preview renderer could not display this item.');return}}raf=requestAnimationFrame(draw)};
   try{render(0)}catch{setError('Preview renderer could not display this item.')}
   try{if(c.captureStream&&video.current){stream=c.captureStream(FPS);video.current.srcObject=stream;video.current.play().then(()=>{if(!stopped)setStreaming(true)}).catch(()=>{})}}catch{}
@@ -56,7 +55,7 @@ export function DemoDialog({item,onClose,onApply,locked}:{item:DemoItem;onClose:
  return <div className="demo-overlay" role="dialog" aria-modal="true" aria-label={title+' demonstration'}><div className="demo-panel">
  <header><strong>{title}</strong><button onClick={onClose}>Close</button></header>
  <p>{description}</p>
- <div className="demo-screen" ref={gpuHost}><canvas ref={canvas} width={W} height={H} style={{display:streaming?'none':'block'}}/><video ref={video} muted playsInline autoPlay aria-label={title+' video preview'} style={{display:streaming?'block':'none'}}/></div>
+ <div className="demo-screen"><canvas ref={canvas} width={W} height={H} style={{display:streaming?'none':'block'}}/><video ref={video} muted playsInline autoPlay aria-label={title+' video preview'} style={{display:streaming?'block':'none'}}/></div>
  {error&&<p role="status">{error}</p>}
  <div className="action-grid"><button onClick={()=>setPlaying(p=>!p)}>{playing?'Pause':'Play'}</button><button onClick={()=>{clock.current=0;setPlaying(true)}}>Replay</button>{item.kind==='effect'&&<button aria-pressed={compare} onClick={()=>setCompare(v=>!v)}>{compare?'Show effect':'Show original'}</button>}</div>
  <label className="inline-setting">Preset<select value={strength} onChange={e=>setStrength(e.target.value as DemoStrength)}>{variants.map(v=><option key={v} value={v}>{DEMO_LABELS[v]}</option>)}</select></label>

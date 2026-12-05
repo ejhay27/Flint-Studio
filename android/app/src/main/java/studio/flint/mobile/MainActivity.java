@@ -119,11 +119,10 @@ public final class MainActivity extends Activity {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 ArrayList<String> types=new ArrayList<>();
-                for(String accept:params.getAcceptTypes())if(accept!=null)for(String part:accept.split(",")){
+                String[] accepts=params.getAcceptTypes();
+                if(accepts!=null)for(String accept:accepts)if(accept!=null)for(String part:accept.split(",")){
                     String mime=part.trim();
-                    if(mime.matches("[a-zA-Z0-9!#intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);^_.+-]+/([a-zA-Z0-9!#intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);^_.+-]+|\\*)")&&!types.contains(mime))types.add(mime);
+                    if(mime.matches("[a-zA-Z0-9!#_.+-]+/([a-zA-Z0-9!#_.+-]+|\\*)")&&!types.contains(mime))types.add(mime);
                 }
                 intent.setType(types.size()==1?types.get(0):"*/*");
                 if(types.size()>1)intent.putExtra(Intent.EXTRA_MIME_TYPES,types.toArray(new String[0]));

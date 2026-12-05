@@ -191,7 +191,8 @@ export class VideoFrameProvider {
     this.busy = true;
     this.current = next;
     try {
-      if(Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2){this.settle(null);return}
+      if(this.confirmedTime===next.time&&Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2&&!(this.video as VideoLike & {seeking?:boolean}).seeking){this.settle(null);return}
+      this.confirmedTime=undefined;
       this.video.currentTime = next.time;
     } catch (e) {
       this.finish(next, undefined, e);
@@ -199,6 +200,7 @@ export class VideoFrameProvider {
   }
 
   private current: Waiter | null = null;
+  private confirmedTime: number | undefined;
 
   private settle(error: unknown) {
     const waiting = this.current;
@@ -212,6 +214,7 @@ export class VideoFrameProvider {
     // A seek does not have to land on the requested timestamp: it is valid when
     // the requested time falls inside the returned frame's presentation interval.
     const cls = frameClassFor(interval, waiting.time);
+    this.confirmedTime=cls==='exact'?waiting.time:undefined;
     this.finish(waiting, { time: mediaTime, interval, exact: cls === 'exact', stale: cls === 'stale' });
   }
 

@@ -1,6 +1,7 @@
 /** Deterministic shutter sampling and bounded linear-light premultiplied accumulation. */
 export type MotionBlurSettings={shutterAngle:number;shutterSamples:number};
 export type PixelFrame={data:Uint8Array;width:number;height:number};
+export type TemporalSink={add(frame:PixelFrame):void;finish():PixelFrame;dispose?():void};
 export function normalizeShutter(angle:unknown,samples:unknown):MotionBlurSettings{
  const a=typeof angle==='number'&&Number.isFinite(angle)?angle:0;
  const s=typeof samples==='number'&&Number.isFinite(samples)?samples:4;
@@ -35,14 +36,14 @@ export class TemporalAccumulator{
   return {data,width:this.width,height:this.height};
  }
 }
-export async function renderShutterFrame(frames:number[],render:(frame:number)=>Promise<PixelFrame>,aborted:()=>boolean=()=>false):Promise<PixelFrame>{
+export async function renderShutterFrame(frames:number[],render:(frame:number)=>Promise<PixelFrame>,aborted:()=>boolean=()=>false,factory?:(w:number,h:number)=>TemporalSink):Promise<PixelFrame>{
  if(!frames.length||frames.length>8)throw Error('Invalid shutter sample count');
  if(aborted())throw Error('Export cancelled');
  if(frames.length===1)return render(frames[0]);
- let acc:TemporalAccumulator|undefined;
- for(const frame of frames){if(aborted())throw Error('Export cancelled');const px=await render(frame);acc??=new TemporalAccumulator(px.width,px.height);acc.add(px)}
+ let acc:TemporalSink|undefined;
+ try{for(const frame of frames){if(aborted())throw Error('Export cancelled');const px=await render(frame);acc??=factory?factory(px.width,px.height):new TemporalAccumulator(px.width,px.height);acc.add(px)}
  if(aborted())throw Error('Export cancelled');
- return acc!.finish();
+ return acc!.finish();}finally{acc?.dispose?.()}
 }
 export type DepthOfField={focusDistance:number;focusRange:number;blurRadius:number};
 export function normalizeDof(value:Partial<DepthOfField>|undefined):DepthOfField|undefined{

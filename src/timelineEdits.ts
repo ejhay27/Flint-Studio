@@ -1,3 +1,4 @@
+import {shiftMaskAnimation} from './maskProperties';
 import {trimSpeedRamp} from './retiming';
 import type { Layer } from './workspace';
 
@@ -21,7 +22,7 @@ function shiftLayer(layer: Layer, delta: number): Layer {
     ...(layer.strokeStyle && {strokeStyle:{...layer.strokeStyle,keys:shiftKeys(layer.strokeStyle.keys,delta)}}),
     ...(layer.audioKeys && { audioKeys: shiftKeys(layer.audioKeys, delta) }),
     ...(layer.effects && { effects: layer.effects.map(effect => ({ ...effect, keys: shiftKeys(effect.keys, delta) })) }),
-    ...(layer.masks && { masks: layer.masks.map(mask => ({ ...mask, keys: shiftKeys(mask.keys, delta) })) }),
+    ...(layer.masks && { masks: layer.masks.map(mask => shiftMaskAnimation(mask,delta)) }),
     ...(layer.cornerPin && { cornerPin: { ...layer.cornerPin, ...(layer.cornerPin.keys && { keys: shiftKeys(layer.cornerPin.keys, delta) }) } }),
     ...(layer.textAnimations && { textAnimations: layer.textAnimations.map(animation => ({ ...animation, start: animation.start + delta })) }),
     ...(layer.track && { track: { ...layer.track, start: layer.track.start + delta, end: layer.track.end + delta, frames: shiftKeys(layer.track.frames, delta) } }),

@@ -1,3 +1,4 @@
+import {blendSamples} from './timeRemap';
 import {videoSourceFrame,type SpeedRamp} from './retiming';
 /**
  * Frame-accurate media sampling for deterministic export.
@@ -349,6 +350,21 @@ export async function snapshotMediaForFrame(
       continue;
     }
     const provider = VideoFrameProvider.for(entry.provider);
+    const sampling=entry.clip.speedRamp?.remap;
+    const blend=sampling?.sampling==='blend'?blendSamples(time,sampling.sourceFps,entry.clip.sourceDuration??Infinity):undefined;
+    if(blend&&blend.mix>0){
+      const w=entry.provider.videoWidth||0,h=entry.provider.videoHeight||0;
+      // Two full-resolution canvases are avoided: blend the second decode directly into the first snapshot.
+      if(w*h>0&&w*h<=8294400){
+        const a=await provider.frameAt(blend.a);
+        const snapshot=a.exact?captureSnapshot(entry.provider as unknown as CanvasImageSource,w,h,time):null;
+        if(snapshot){
+          const b=await provider.frameAt(blend.b),ctx=snapshot.canvas.getContext('2d');
+          if(b.exact&&ctx){ctx.globalAlpha=blend.mix;ctx.drawImage(entry.provider as unknown as CanvasImageSource,0,0,w,h);ctx.globalAlpha=1;snapshots.push({id:entry.id,snapshot,time});continue}
+          snapshot.canvas.width=snapshot.canvas.height=1;
+        }
+      }
+    }
     const frame = await provider.frameAt(time);
     if (!frame.exact) {
       // Never render footage we know is the wrong frame.

@@ -13,8 +13,8 @@ import {evaluatedMask} from './maskProperties';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Play, Pause, Square, RotateCcw, Crosshair, Wand2, Scissors, Eraser, Activity, Sparkles, Trash2, Pin } from 'lucide-react';
 import {
-  grayFromCanvas, trackPointsRobust, detectCorners, solveSimilarity, inpaintPatches,
-  buildColorModel, segmentByColorModel, strokeMask, featherMaskAlpha, smoothCurve,
+  grayFromCanvas, detectCorners, inpaintPatches,
+  buildColorModel, segmentByColorModel, strokeMask, featherMaskAlpha,
   type Gray, type Corner,
 } from './cv';
 

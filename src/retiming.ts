@@ -1,8 +1,9 @@
+import {normalizeTimeRemap,remapSource,type TimeRemap} from './timeRemap';
 /** Source-frame clock. Cubic speed curves are integrated exactly, not sampled
  * or accumulated; the same functions are used by the graph and renderer. */
 export type SpeedPoint={frame:number;rate:number};
 export type SpeedControls={c1:number;c2:number};
-export type SpeedRamp={from:number;to:number;span:number;offset:number;points?:SpeedPoint[];interpolation?:'linear'|'smooth';controls?:SpeedControls[]};
+export type SpeedRamp={from:number;to:number;span:number;offset:number;points?:SpeedPoint[];interpolation?:'linear'|'smooth';controls?:SpeedControls[];remap?:TimeRemap};
 const finite=(n:unknown,fallback:number)=>typeof n==='number'&&Number.isFinite(n)?n:fallback;
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
 export function normalizeSpeedRamp(value:unknown):SpeedRamp|undefined{
@@ -16,7 +17,7 @@ export function normalizeSpeedRamp(value:unknown):SpeedRamp|undefined{
  const smooth=r.interpolation==='smooth';
  const ordered=(r.points??[]).length===sorted.length&&sorted.every((p,i)=>p.frame===r.points?.[i]?.frame);
  const controls=smooth&&ordered&&Array.isArray(r.controls)&&r.controls.length===sorted.length+1&&r.controls.every(c=>c&&Number.isFinite(c.c1)&&Number.isFinite(c.c2))?r.controls.map(c=>({c1:clamp(c.c1,0,8),c2:clamp(c.c2,0,8)})):undefined;
- return {from,to,span,offset,...(sorted.length?{points:sorted}:{}),...(smooth?{interpolation:'smooth' as const}:{}),...(controls?{controls}:{})};
+ return {from,to,span,offset,...(normalizeTimeRemap(r.remap)?{remap:normalizeTimeRemap(r.remap)}:{}),...(sorted.length?{points:sorted}:{}),...(smooth?{interpolation:'smooth' as const}:{}),...(controls?{controls}:{})};
 }
 export function speedPoints(r:SpeedRamp):SpeedPoint[]{return [{frame:0,rate:r.from},...(r.points||[]),{frame:r.span,rate:r.to}]}
 function segment(r:SpeedRamp,a:SpeedPoint,b:SpeedPoint,i:number){
@@ -37,6 +38,7 @@ export function rampDistance(frame:number,r:SpeedRamp){
 }
 export function videoSourceFrame(localFrame:number,inPoint=0,rate=1,ramp?:SpeedRamp){
  const r=normalizeSpeedRamp(ramp);
+ if(r?.remap)return remapSource(r.remap,r.offset+localFrame);
  const offset=r?rampDistance(r.offset+localFrame,r)-rampDistance(r.offset,r):localFrame*(Number.isFinite(rate)&&rate>0?rate:1);
  return Math.max(0,inPoint+offset);
 }

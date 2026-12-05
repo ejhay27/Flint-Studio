@@ -40,7 +40,7 @@ export function refineRotoAlpha(img:{width:number;height:number;data:Uint8Clampe
   for(const [dx,dy] of [[-r,0],[r,0],[0,-r],[0,r],[-r,-r],[r,-r],[-r,r],[r,r]]){const q=rgba[(clamp(y+dy,0,h-1)*w+clamp(x+dx,0,w-1))*4+3];lo=Math.min(lo,q);hi=Math.max(hi,q)}
   if(hi-lo<40&&!(a>20&&a<235))continue;
   let fw=0,bw=0,fr=0,fg=0,fb=0,br=0,bg=0,bb=0;
-  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const xx=x+dx,yy=y+dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;const j=(yy*w+xx)*4,v=rgba[j+3],weight=1/(1+dx*dx+dy*dy);if(v>=220){fw+=weight;fr+=data[j]*weight;fg+=data[j+1]*weight;fb+=data[j+2]*weight}else if(v<=25){bw+=weight;br+=data[j]*weight;bg+=data[j+1]*weight;bb+=data[j+2]*weight}}
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(dx===0&&dy===0)continue;const xx=x+dx,yy=y+dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;const j=(yy*w+xx)*4,v=rgba[j+3],weight=1/(1+dx*dx+dy*dy);if(v>=220){fw+=weight;fr+=data[j]*weight;fg+=data[j+1]*weight;fb+=data[j+2]*weight}else if(v<=25){bw+=weight;br+=data[j]*weight;bg+=data[j+1]*weight;bb+=data[j+2]*weight}}
   if(!fw||!bw)continue;fr/=fw;fg/=fw;fb/=fw;br/=bw;bg/=bw;bb/=bw;
   const dr=fr-br,dg=fg-bg,db=fb-bb,den=dr*dr+dg*dg+db*db;
   if(den<225)continue;const alpha=clamp(((data[i]-br)*dr+(data[i+1]-bg)*dg+(data[i+2]-bb)*db)/den,0,1);

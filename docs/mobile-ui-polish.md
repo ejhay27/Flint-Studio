@@ -87,3 +87,24 @@ preview state updates per display frame and cancel on background/blur.
 New unit and mobile regression tests are committed, not yet run in CI.
 The latest APK, import crash reproduction and actual device performance
 remain unverified.
+
+## Audio editing and verified build
+
+The audio inspector shows the trimmed source waveform from existing analyzed
+peaks, with a clip-local playhead scrubber, fade overlays, automation key
+markers, effective gain in dB and pan readouts. Volume/pan controls, bounded
+fade lengths, symmetric fade presets and previous/next/remove/clear key
+actions use the existing audio engine and project history. No extra decode
+is triggered by displaying the waveform. On Android alpha, explicit beat
+and waveform analysis is single-flight and limited to known source durations
+of 120 seconds or less; longer audio is not newly prohibited from import.
+The limit reduces, but cannot eliminate, decoding memory risk. Analysis
+results are not applied to a changed source or newly locked layer.
+
+Verified Android build run 47522874305, head c41984dd, passed 206 unit tests
+and built app/test APKs (artifact 15934616029, 1,842,775 bytes zipped).
+Mobile touch run 47522874208 passed 20 of 21; the sole failure expected 200%
+instead of the actual 200% · Full zoom/quality label. Updated the assertion
+to require both parts. That correction and new audio tests are not yet
+verified. Emulator test was queued; physical device import crash remains
+unconfirmed. Latest audio changes are not included in the linked APK.

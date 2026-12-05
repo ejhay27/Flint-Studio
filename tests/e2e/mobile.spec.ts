@@ -296,3 +296,25 @@ test('selected layer exposes keyframe navigation and true curve mode',async({pag
  await expect(page.getByRole('img',{name:'Transform speed graph'})).toBeAttached();
  await expect(page.getByText('Speed (units per second) · read only',{exact:true})).toBeAttached();
 });
+
+test('effect search, favorites, application and inspector section jumps work on phone',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.locator('.phone-context').getByRole('button',{name:'Effects',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.getByRole('textbox',{name:'Search effects'}).fill('bright region bloom');
+ await expect(browser.getByRole('button',{name:'Apply Glow',exact:true})).toBeVisible();
+ await browser.getByRole('button',{name:'Favorite Glow',exact:true}).tap();
+ await browser.getByRole('button',{name:'Favorites',exact:true}).tap();
+ await expect(browser.getByRole('button',{name:'Apply Glow',exact:true})).toBeVisible();
+ await browser.getByRole('button',{name:'Apply Glow',exact:true}).tap();
+ await browser.getByRole('button',{name:'View stack',exact:true}).tap();
+ const inspector=page.locator('#inspector-panel');
+ await expect(inspector.locator('.effect-card').filter({hasText:'Glow'})).toBeVisible();
+ await inspector.getByRole('button',{name:'Collapse all inspector sections'}).tap();
+ const masks=inspector.getByRole('button',{name:'MASKS',exact:true});
+ await expect(masks).toHaveAttribute('aria-expanded','false');
+ await inspector.getByLabel('Jump to inspector section').selectOption('MASKS');
+ await expect(masks).toHaveAttribute('aria-expanded','true');
+ await expect(inspector.locator('.mask-add')).toBeVisible();
+});

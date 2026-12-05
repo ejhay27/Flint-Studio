@@ -33,14 +33,14 @@ export function TransformGraph({layer,property,mode,fps,playhead,ease,seek,gestu
    return {...base,layers:base.layers.map(l=>l.id===layer.id?{...l,keys:l.keys.map(q=>q.frame===k.frame?{...q,frame,[property]:v}:q).sort((a,b)=>a.frame-b.frame)}:l)};
   });
  };
- return <div className="transform-graph">
+ return <div className="transform-graph interactive-curve">
   <svg viewBox={'0 0 '+W+' '+H} preserveAspectRatio="none" role="img" aria-label={speed?'Transform speed graph':'Transform value graph'}>
    {[0,.25,.5,.75,1].map(i=><g key={i}><line x1={L} x2={R} y1={y(min+i*(max-min))} y2={y(min+i*(max-min))} className="graph-grid"/><text x={L-5} y={y(min+i*(max-min))+3} textAnchor="end">{format(min+i*(max-min))}</text></g>)}
    {[0,.25,.5,.75,1].map(i=><line key={i} x1={L+i*(R-L)} x2={L+i*(R-L)} y1={T} y2={B} className="graph-grid"/>)}
    {playhead>=first&&playhead<=last&&<line className="graph-playhead" x1={x(playhead)} x2={x(playhead)} y1={T} y2={B}/>}
    {samples.length>0&&<path d={path} className="graph-line"/>}
    {!keys.length&&<text x={(L+R)/2} y={H/2} textAnchor="middle">Add keyframes</text>}
-   {!speed&&keys.map((k,i)=><g key={i}><circle cx={x(k.frame)} cy={y(value(k))} r={12} fill="transparent" onPointerDown={e=>change(e,k,i)}/><circle className="graph-knob" cx={x(k.frame)} cy={y(value(k))} r={4.5} pointerEvents="none"/></g>)}
+   {!speed&&keys.map((k,i)=><g key={i}><circle className="graph-point" cx={x(k.frame)} cy={y(value(k))} r={12} fill="transparent" onPointerDown={e=>change(e,k,i)}/><circle className="graph-knob" cx={x(k.frame)} cy={y(value(k))} r={4.5} pointerEvents="none"/></g>)}
    <text x={L} y={H-7}>{format(first/fps)}s</text><text x={R} y={H-7} textAnchor="end">{format(last/fps)}s</text>
   </svg>
   <div className="graph-caption">{speed?'Speed (units per second) · read only':'Drag a point to change time and value'}</div>

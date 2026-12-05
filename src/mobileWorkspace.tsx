@@ -177,7 +177,7 @@ export function usePhonePreview(enabled:boolean) {
   const points=useRef(new Map<number,Point>());
   const base=useRef({scale:1,x:0,y:0,distance:0,cx:0,cy:0});
   const reset=()=>{points.current.clear();cancelAnimationFrame(raf.current);raf.current=0;current.current={scale:1,x:0,y:0};setView(current.current)};
-  useEffect(()=>{reset();return()=>{cancelAnimationFrame(raf.current);raf.current=0;points.current.clear()}},[enabled]);
+  useEffect(()=>{points.current.clear();cancelAnimationFrame(raf.current);raf.current=0;setView(current.current);return()=>{cancelAnimationFrame(raf.current);raf.current=0;points.current.clear()}},[enabled]);
   const handlers={
     onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>{
       if(!enabled||e.pointerType!=='touch'||(e.target as HTMLElement).closest('button,.trace-panel,.camera-guide-overlay'))return;

@@ -1,3 +1,4 @@
+import {renderMixdownWindow,pcm16Stereo} from './audio';
 import {saveDocument,isAndroidHost} from './nativeFiles';
 import {nativeVideoAvailable,openNativeVideo} from './nativeVideo';
 import {previewTick,previewBackingSize,keepDecodedMedia,previewCompositionScale} from './mobilePerformance';
@@ -488,14 +489,22 @@ const exportMediaFrames=()=>runVideoExport(()=>renderMediaFrames('webm'));
 const renderNativeMp4=async()=>{
  const cfg=normaliseExportSettings(exportSettings,project),rng=frameRange(cfg,project);
  if(cfg.transparent)throw Error('Native MP4 requires opaque output');
- if(cfg.includeAudio&&project.layers.some(l=>l.kind==='audio'&&!l.muted&&(l.src||l.assetId)))throw Error('Native MP4 currently supports video only. Disable audio explicitly or use the browser MP4 export.');
+ const audioLayers=cfg.includeAudio?project.layers.filter(l=>l.kind==='audio'&&!l.muted&&l.visible!==false&&(l.src||l.assetId)):[];
  if(!webglOk)throw Error('Native export requires the GPU compositor');
  const count=Math.max(1,Math.ceil(rng.count*cfg.fps/project.fps-1e-9)),signal={aborted:false};
  const bitrate=Math.min(20000000,Math.max(1000000,Math.round(cfg.width*cfg.height*cfg.fps*.09)));
+ const audioSamples=audioLayers.length?Math.round(count/cfg.fps*48000):0;
  let session:Awaited<ReturnType<typeof openNativeVideo>>|undefined;
  setCanCancelExport(true);(window as any).flintCancelExport=()=>{signal.aborted=true};
  try{
-  session=await openNativeVideo({width:cfg.width,height:cfg.height,fps:cfg.fps,count,bitrate,name:(project.name||'project')+'.mp4'});
+  session=await openNativeVideo({width:cfg.width,height:cfg.height,fps:cfg.fps,count,bitrate,audioSamples,name:(project.name||'project')+'.mp4'});
+  if(audioSamples){
+   const solo=audioLayers.some(l=>l.solo),layers=audioLayers.filter(l=>!solo||l.solo),buffers=new Map<string,AudioBuffer>();
+   for(const l of layers){if(signal.aborted)throw Error('Export cancelled');const b=await bufferForAudio(l);if(!b)throw Error('Cannot decode audio layer: '+l.name);buffers.set(l.id,b)}
+   const start=Math.round(rng.start/project.fps*48000);
+   for(let offset=0;offset<audioSamples;offset+=480000){if(signal.aborted)throw Error('Export cancelled');const length=Math.min(480000,audioSamples-offset),mix=await renderMixdownWindow(layers,buffers,project.fps,start+offset,length);await session.audio(pcm16Stereo(mix),()=>signal.aborted);const el=document.getElementById('flint-export-progress');if(el)el.textContent='Native AAC · '+Math.round((offset+length)/audioSamples*100)+'%'}
+   await session.finishAudio();buffers.clear();
+  }
   const temporalFactory=(cfg.shutterAngle??0)>0?await loadNativeTemporalFactory():undefined;
   const t0=performance.now();
   for(let i=0;i<count;i++){
@@ -508,7 +517,7 @@ const renderNativeMp4=async()=>{
   }
   if(signal.aborted)throw Error('Export cancelled');
   setCanCancelExport(false);
-  await session.finish();notice('Native MP4 saved ('+count+' frames, video only)');
+  await session.finish();notice('Native MP4 saved ('+count+' frames'+(audioSamples?', AAC audio':'')+')');
  }catch(e){notice(signal.aborted?'Native export cancelled':(e instanceof Error?e.message:String(e)))}
  finally{await session?.dispose();delete (window as any).flintCancelExport;setCanCancelExport(false);clearExportSnapshots()}
 };
@@ -715,7 +724,7 @@ multi={phoneMulti} snap={phoneSnap} snapBeats={timelineSnapBeats} beatFrames={ti
 <label>Motion blur shutter<select value={exportSettings.shutterAngle??0} onChange={e=>setExportCfg({...exportSettings,shutterAngle:+e.target.value})}>{[0,90,180,270,360].map(v=><option key={v} value={v}>{v===0?'Off':v+'°'}</option>)}</select></label>
 {(exportSettings.shutterAngle??0)>0&&<label>Temporal samples<select value={exportSettings.shutterSamples??4} onChange={e=>setExportCfg({...exportSettings,shutterSamples:+e.target.value})}>{[2,4,6,8].map(n=><option key={n} value={n}>{n} samples</option>)}</select></label>}
 </fieldset>
-<div className="modal-note">{(()=>{const r=checkExportCapability(normaliseExportSettings(exportSettings,project),exportCaps());return [...r.problems.map(x=>'⚠ '+x),...r.notes].join(' ')||'Offscreen export available: frames render at the export resolution independently of preview quality.'})()}</div><div className="export-options"><button disabled={exportBusy} onClick={exportImage}><Image size={18}/>Current frame PNG</button><button disabled={exportBusy} onClick={exportSVG}><Shapes size={18}/>Vector SVG</button><button disabled={exportBusy} onClick={saveFile}><FileJson size={18}/>Flint project package</button><button disabled={exportBusy} onClick={savePortable}><FileJson size={18}/>Portable project (with media)</button><button onClick={exportWav} disabled={exportBusy}><AudioLines size={18}/>{rendering?'Mixing audio…':'Audio mixdown WAV'}</button><button onClick={exportWebm} disabled={exportBusy}><Video size={18}/>Compatibility recording (WebM)</button><button onClick={exportMediaFrames} disabled={exportBusy}><Video size={18}/>Offline render (WebCodecs)</button><button onClick={exportMp4} disabled={exportBusy}><Video size={18}/>MP4 (H.264 / AAC)</button>{nativeVideoAvailable()&&<button className="wide-btn" disabled={exportBusy} onClick={exportNativeMp4}>Android native MP4 (video only)</button>}<div className="modal-note"><span id="flint-export-progress"></span>{canCancelExport&&<button className="diag-save" onClick={()=>(window as any).flintCancelExport?.()}>Cancel export</button>}</div></div><div className="modal-note"><b>SVG export</b> writes editable vector paths for shapes, text and transitions; raster masks, track mattes, corner pins and effect stacks are not representable in SVG and are excluded from that file (use PNG/WebM for those).</div><div className="modal-note">Video render records the composition canvas plus the live audio mix (volume, pan and automation). WAV mixdown renders the same automation offline. Browser support determines the available codec.</div></div></div>}{brushLayer&&brushMask&&<BrushCutout name={brushLayer.name} width={project.width} height={project.height} mask={brushMask} frame={playhead} source={()=>webglOk?spatialCanvasRef.current:canvasRef.current} canUndo={history.length>0} canRedo={future.length>0}
+<div className="modal-note">{(()=>{const r=checkExportCapability(normaliseExportSettings(exportSettings,project),exportCaps());return [...r.problems.map(x=>'⚠ '+x),...r.notes].join(' ')||'Offscreen export available: frames render at the export resolution independently of preview quality.'})()}</div><div className="export-options"><button disabled={exportBusy} onClick={exportImage}><Image size={18}/>Current frame PNG</button><button disabled={exportBusy} onClick={exportSVG}><Shapes size={18}/>Vector SVG</button><button disabled={exportBusy} onClick={saveFile}><FileJson size={18}/>Flint project package</button><button disabled={exportBusy} onClick={savePortable}><FileJson size={18}/>Portable project (with media)</button><button onClick={exportWav} disabled={exportBusy}><AudioLines size={18}/>{rendering?'Mixing audio…':'Audio mixdown WAV'}</button><button onClick={exportWebm} disabled={exportBusy}><Video size={18}/>Compatibility recording (WebM)</button><button onClick={exportMediaFrames} disabled={exportBusy}><Video size={18}/>Offline render (WebCodecs)</button><button onClick={exportMp4} disabled={exportBusy}><Video size={18}/>MP4 (H.264 / AAC)</button>{nativeVideoAvailable()&&<button className="wide-btn" disabled={exportBusy} onClick={exportNativeMp4}>Android native MP4 (H.264 / AAC)</button>}<div className="modal-note"><span id="flint-export-progress"></span>{canCancelExport&&<button className="diag-save" onClick={()=>(window as any).flintCancelExport?.()}>Cancel export</button>}</div></div><div className="modal-note"><b>SVG export</b> writes editable vector paths for shapes, text and transitions; raster masks, track mattes, corner pins and effect stacks are not representable in SVG and are excluded from that file (use PNG/WebM for those).</div><div className="modal-note">Video render records the composition canvas plus the live audio mix (volume, pan and automation). WAV mixdown renders the same automation offline. Browser support determines the available codec.</div></div></div>}{brushLayer&&brushMask&&<BrushCutout name={brushLayer.name} width={project.width} height={project.height} mask={brushMask} frame={playhead} source={()=>webglOk?spatialCanvasRef.current:canvasRef.current} canUndo={history.length>0} canRedo={future.length>0}
  onDraft={stroke=>setGestureProject(stroke?brushStrokeProject(editState.present,stroke):null)}
  onStroke={stroke=>{setGestureProject(null);change(base=>brushStrokeProject(base,stroke))}}
  onChange={patch=>{setGestureProject(null);change(base=>brushUpdate(base,patch))}}

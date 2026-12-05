@@ -14,6 +14,7 @@ function shiftLayer(layer: Layer, delta: number): Layer {
     start: layer.start + delta,
     keys: shiftKeys(layer.keys, delta),
     ...(layer.vectorKeys && {vectorKeys:shiftKeys(layer.vectorKeys,delta)}),
+    ...(layer.trimPath && {trimPath:{...layer.trimPath,keys:shiftKeys(layer.trimPath.keys,delta)}}),
     ...(layer.audioKeys && { audioKeys: shiftKeys(layer.audioKeys, delta) }),
     ...(layer.effects && { effects: layer.effects.map(effect => ({ ...effect, keys: shiftKeys(effect.keys, delta) })) }),
     ...(layer.masks && { masks: layer.masks.map(mask => ({ ...mask, keys: shiftKeys(mask.keys, delta) })) }),

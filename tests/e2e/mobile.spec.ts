@@ -34,7 +34,7 @@ for(const width of [390,360])test(`phone ${width}: one transport, reachable tool
     expect(box!.x+box!.width).toBeLessThanOrEqual(width);
   }
   const b=await page.locator('.preview-board').boundingBox();expect(b!.width/b!.height).toBeCloseTo(16/9,1);
-  const header=await page.locator('.track-sidebar').boundingBox();expect(header!.width).toBe(72);
+  const header=await page.locator('.track-sidebar').boundingBox();expect(header!.width).toBe(94);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const time=await page.locator('.time-readout').innerText();
   await page.getByRole('button',{name:'Play',exact:true}).tap();
@@ -284,4 +284,15 @@ test('phone composition presets and grouped export remain functional',async({pag
  await expect(panel.getByRole('heading',{name:'Project files',exact:true})).toBeAttached();
  await panel.getByRole('button',{name:'Close export',exact:true}).tap();
  await expect(panel).toHaveCount(0);
+});
+
+test('selected layer exposes keyframe navigation and true curve mode',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.getByRole('button',{name:'Keyframes',exact:true}).tap();
+ await expect(page.getByRole('button',{name:'Add transform keyframe',exact:true})).toBeVisible();
+ await expect(page.getByRole('img',{name:'Transform value graph'})).toBeAttached();
+ await page.getByLabel('Transform graph mode').selectOption('speed');
+ await expect(page.getByRole('img',{name:'Transform speed graph'})).toBeAttached();
+ await expect(page.getByText('Speed (units per second) · read only',{exact:true})).toBeAttached();
 });

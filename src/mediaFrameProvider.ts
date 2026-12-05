@@ -6,14 +6,15 @@ import {videoSourceFrame,type SpeedRamp} from './retiming';
  * continuously (fractional frames), while source frames are requested by an
  * explicit media timestamp derived from clip start, source in-point and rate.
  * A seek is never treated as complete just because `currentTime` was assigned:
- * the provider waits for `seeked` (and `requestVideoFrameCallback` where
- * available), matches the request token and rejects stale results.
+ * the provider waits for `seeked`, serializes requests and rejects stale
+ * results. HTMLMediaElement timing is an approximation of decoded PTS.
  */
 
 export type VideoLike = {
   currentTime: number;
   readyState: number;
   paused?: boolean;
+  seeking?: boolean;
   duration?: number;
   addEventListener(type: string, fn: () => void): void;
   removeEventListener(type: string, fn: () => void): void;
@@ -144,7 +145,8 @@ export class VideoFrameProvider {
   private queue: Waiter[] = [];
   private busy = false;
   private disposed = false;
-  private onSeeked = () => this.settle(null);
+  private onSeeked = () => { if (!this.video.seeking && this.video.readyState >= 2) this.settle(null); };
+  private onLoadedData = () => { if (this.current && this.video.seeking === false && this.video.readyState >= 2 && Math.abs(this.video.currentTime-this.current.time)<1e-4) this.settle(null); };
   private onError = () => this.settle(new MediaFrameError('Video element failed while seeking'));
   private static registry = new WeakMap<VideoLike, VideoFrameProvider>();
   static release(video:VideoLike){const provider=this.registry.get(video);if(provider){provider.dispose();this.registry.delete(video)}}
@@ -164,6 +166,7 @@ export class VideoFrameProvider {
   constructor(video: VideoLike, private timeoutMs = 4000) {
     this.video = video;
     video.addEventListener('seeked', this.onSeeked);
+    video.addEventListener('loadeddata', this.onLoadedData);
     video.addEventListener('error', this.onError);
   }
 
@@ -173,13 +176,19 @@ export class VideoFrameProvider {
     if (!(this.video.readyState >= 2)) {
       return Promise.reject(new MediaFrameError('Media is not ready (metadata/decoded frame unavailable)'));
     }
+    if (!Number.isFinite(time) || time < 0) return Promise.reject(new MediaFrameError('Invalid source time'));
     const target = quantiseTime(time);
     return new Promise<FrameResult>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.queue = this.queue.filter(w => w.timer !== timer);
-        reject(new MediaFrameError(`Timed out waiting for media frame at ${target.toFixed(3)}s`));
-        this.busy = false;
-        this.pump();
+        const error = new MediaFrameError(`Timed out waiting for media frame at ${target.toFixed(3)}s`);
+        if (this.current?.timer === timer) {
+          // The native seek cannot be cancelled reliably. Do not let its late
+          // seeked event settle a subsequent request on this provider.
+          this.shutdown(error);
+        } else {
+          this.queue = this.queue.filter(w => w.timer !== timer);
+          reject(error);
+        }
       }, this.timeoutMs);
       this.queue.push({ time: target, token: ++this.token, resolve, reject, timer });
       this.pump();
@@ -193,7 +202,7 @@ export class VideoFrameProvider {
     this.busy = true;
     this.current = next;
     try {
-      if(this.confirmedTime===next.time&&Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2&&!(this.video as VideoLike & {seeking?:boolean}).seeking){this.settle(null);return}
+      if((this.confirmedTime===next.time||this.video.paused===true&&this.video.seeking===false)&&Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2&&!this.video.seeking){this.settle(null);return}
       this.confirmedTime=undefined;
       this.video.currentTime = next.time;
     } catch (e) {
@@ -229,16 +238,19 @@ export class VideoFrameProvider {
     this.pump();
   }
 
-  dispose() {
+  dispose() { this.shutdown(new MediaFrameError('Provider disposed')); }
+
+  private shutdown(error: MediaFrameError) {
     this.disposed = true;
     if(VideoFrameProvider.registry.get(this.video)===this)VideoFrameProvider.registry.delete(this.video);
     for (const w of this.queue) {
       clearTimeout(w.timer);
-      w.reject(new MediaFrameError('Provider disposed'));
+      w.reject(error);
     }
     this.queue = [];
-    if (this.current) this.finish(this.current, undefined, new MediaFrameError('Provider disposed'));
+    if (this.current) this.finish(this.current, undefined, error);
     this.video.removeEventListener('seeked', this.onSeeked);
+    this.video.removeEventListener('loadeddata', this.onLoadedData);
     this.video.removeEventListener('error', this.onError);
   }
 }

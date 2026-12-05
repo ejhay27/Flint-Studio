@@ -1,0 +1,46 @@
+import React from 'react';
+import type {Layer} from './workspace';
+import {audioGainAt,audioPanAt} from './audio';
+export function waveformWindow(peaks:number[],sourceSeconds:number,offsetFrames:number,duration:number,fps:number,buckets=100){
+ if(!peaks.length||sourceSeconds<=0||duration<=0||fps<=0)return [];
+ const n=Math.max(1,Math.min(256,Math.round(buckets)));
+ return Array.from({length:n},(_,i)=>{
+  const lo=(offsetFrames+duration*i/n)/fps/sourceSeconds*peaks.length;
+  const hi=(offsetFrames+duration*(i+1)/n)/fps/sourceSeconds*peaks.length;
+  let v=0;
+  for(let j=Math.max(0,Math.floor(lo));j<Math.min(peaks.length,Math.ceil(hi));j++)v=Math.max(v,Number.isFinite(peaks[j])?Math.min(1,Math.max(0,peaks[j])):0);
+  return v;
+ });
+}
+export function AudioInspector({layer:l,fps,frame,seek,update,onKey,analyze,busy}:{layer:Layer;fps:number;frame:number;seek:(f:number)=>void;update:(p:Partial<Layer>)=>void;onKey:()=>void;analyze:()=>void;busy:boolean}){
+ const local=Math.max(0,Math.min(l.duration-1,frame-l.start)),peaks=waveformWindow(l.peaks||[],l.audioDuration||0,l.audioOffset||0,l.duration,fps);
+ const keys=[...(l.audioKeys||[])].sort((a,b)=>a.frame-b.frame);
+ const prev=keys.filter(k=>k.frame<frame).at(-1),next=keys.find(k=>k.frame>frame);
+ const inside=frame>=l.start&&frame<l.start+l.duration;
+ const gain=inside?audioGainAt(l,frame):0,pan=audioPanAt(l,frame);
+ const db=(v:number)=>v<=0?'−∞ dB':(20*Math.log10(v)).toFixed(1)+' dB';
+ const fade=(v:number)=>Math.max(0,Math.min(l.duration,Math.round(v)||0));
+ return <div className="audio-inspector">
+  <div className="audio-wave-panel">
+   <div className="audio-wave-heading"><strong>{l.name}</strong><span>{(l.duration/fps).toFixed(2)}s</span></div>
+   <svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="Audio waveform">
+    <line x1="0" x2="300" y1="32" y2="32" stroke="#ffffff20"/>
+    {peaks.map((v,i)=><line key={i} x1={(i+.5)*300/peaks.length} x2={(i+.5)*300/peaks.length} y1={32-28*v} y2={32+28*v} stroke="#a8b894" strokeWidth="1.8"/>)}
+    {!!l.fadeIn&&<path d={`M0 64 L${fade(l.fadeIn)/l.duration*300} 0 L0 0 Z`} fill="#ffffff16"/>}
+    {!!l.fadeOut&&<path d={`M300 64 L${300-fade(l.fadeOut)/l.duration*300} 0 L300 0 Z`} fill="#ffffff16"/>}
+    {keys.filter(k=>k.frame>=l.start&&k.frame<l.start+l.duration).map(k=><line key={k.frame} x1={(k.frame-l.start)/l.duration*300} x2={(k.frame-l.start)/l.duration*300} y1="0" y2="64" stroke="#e1d5bd" strokeDasharray="2 3"/>)}
+    {inside&&<line x1={local/l.duration*300} x2={local/l.duration*300} y1="0" y2="64" stroke="#f1f1f1"/>}
+    {!peaks.length&&<text x="150" y="36" textAnchor="middle" fill="#a1aab3" fontSize="11">Analyze to show waveform</text>}
+   </svg>
+   <label className="audio-scrub"><span>{(local/fps).toFixed(2)}s</span><input aria-label="Scrub audio clip" type="range" min="0" max={Math.max(0,l.duration-1)} step="1" value={local} onChange={e=>seek(l.start+Number(e.target.value))}/><span>{(l.duration/fps).toFixed(2)}s</span></label>
+  </div>
+  <div className="audio-readouts"><div><small>Gain at playhead</small><strong>{db(gain)}</strong></div><div><small>Pan at playhead</small><strong>{Math.abs(pan)<.01?'Center':Math.round(Math.abs(pan)*100)+'% '+(pan<0?'L':'R')}</strong></div></div>
+  <label className="audio-slider"><span>Volume <b>{Math.round((l.volume??1)*100)}%</b></span><input aria-label="Audio volume" type="range" min="0" max="2" step=".01" disabled={l.locked} value={l.volume??1} onChange={e=>update({volume:Number(e.target.value)})}/></label>
+  <label className="audio-slider"><span>Pan <b>{Math.round((l.pan||0)*100)}</b></span><input aria-label="Audio pan" type="range" min="-1" max="1" step=".01" disabled={l.locked} value={l.pan||0} onChange={e=>update({pan:Number(e.target.value)})}/></label>
+  <div className="prop-grid"><label>Fade in (frames)<input type="number" min="0" max={l.duration} disabled={l.locked} value={l.fadeIn||0} onChange={e=>update({fadeIn:fade(Number(e.target.value))})}/></label><label>Fade out (frames)<input type="number" min="0" max={l.duration} disabled={l.locked} value={l.fadeOut||0} onChange={e=>update({fadeOut:fade(Number(e.target.value))})}/></label></div>
+  <div className="audio-fade-presets">{[0,.25,.5,1].map(v=><button key={v} disabled={l.locked} onClick={()=>update({fadeIn:fade(v*fps),fadeOut:fade(v*fps)})}>{v?v+'s':'None'}</button>)}</div>
+  <div className="keyframe-toolbar"><button aria-label="Previous audio key" disabled={!prev} onClick={()=>prev&&seek(prev.frame)}>Prev</button><button disabled={l.locked||!inside} onClick={onKey}>Key volume / pan</button><button aria-label="Next audio key" disabled={!next} onClick={()=>next&&seek(next.frame)}>Next</button></div>
+  <div className="action-grid"><button disabled={l.locked||!keys.some(k=>k.frame===frame)} onClick={()=>update({audioKeys:keys.filter(k=>k.frame!==frame)})}>Remove key</button><button disabled={l.locked||!keys.length} onClick={()=>update({audioKeys:[]})}>Clear keys</button></div>
+  <button className="wide-btn" disabled={busy||l.locked} onClick={analyze}>{busy?'Analyzing audio…':peaks.length?'Reanalyze waveform and beats':'Analyze waveform and beats'}</button>
+ </div>;
+}

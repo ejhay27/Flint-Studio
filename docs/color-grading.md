@@ -19,8 +19,7 @@ are bounded or replaced with defaults. The defaults intentionally show a visible
 grade, like the other library effects. Neutral settings restore source colors.
 
 These are linear-RGB operations using the existing unsigned-byte render targets.
-They are not a graphical color-wheel UI, a draggable curve graph, LUT import,
-histogram/waveform/vector scope, HDR color management or a separate grading workspace.
+The effect inspector now includes a draggable fixed-knot RGB curve and a tonal color balance wheel. A 3D LUT effect imports local .cube files (2–33 grid points, SDR, 8-bit atlas), embeds their text in project data, and applies them in the shared GPU compositor. Strength is keyframeable. A preview-only scope panel computes RGB histogram, luma waveform and vectorscope from 128×72 preview samples at 4 Hz only when open, pausing during exports. These are not calibrated HDR/broadcast scopes, arbitrary-knot spline curves or a separate grading workspace.
 Alpha is unchanged by the four shaders.
 
 Tests cover IDs, parameter packing, animation, malformed values, the production

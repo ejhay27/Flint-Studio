@@ -32,3 +32,24 @@ state. Added browser tests for viewport rotation and blur interruption.
 The focused Flint Mobile Touch workflow runs the mobile test file independently
 of the full suite and uploads reports. Browser touch emulation cannot validate
 physical touch latency, vendor codecs, or mobile thermal/memory behavior.
+
+## Automated Android alpha gate
+
+The Android workflow now downloads its freshly built app and instrumentation
+APKs into a separate API 35 x86_64 emulator job. The job installs both APKs,
+uses 390 CSS-pixel phone and 800 CSS-pixel tablet targets, and requires an
+explicit successful instrumentation result for each editor test and the native
+AVC/AAC codec smoke. The editor test opens the actual local WebView app,
+creates a distinct project, saves it, restarts the Activity, and reopens it.
+On the phone it also checks persistence of a newly added text layer. It checks
+horizontal overflow at the reopened editor. Logs and instrumentation results
+are uploaded separately. No user's project is modified by the CI emulator.
+
+This is a functional emulator gate, not a physical-device benchmark. Editor
+controls are activated through WebView DOM evaluation; real touch gestures
+remain covered by the browser touch suite and manual device testing. Actual
+hardware encoder/decoder compatibility, storage picker interactions, sustained
+performance, recovery after process death, release signing and Play Store
+submission still need validation. The new gate must run successfully before
+an alpha can be called verified. To avoid cancelling jobs mid-validation,
+prefer holding further commits until the current checks complete.

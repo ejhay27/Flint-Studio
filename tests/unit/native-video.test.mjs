@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const b=await build({entryPoints:['src/nativeVideo.ts'],bundle:true,format:'esm',write:false});
+const {openNativeVideo,nativeVideoAvailable}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+globalThis.location={origin:'https://appassets.androidplatform.net'};
+const settings={width:256,height:256,fps:30,count:1,bitrate:1000000,name:'demo.mp4'};
+function fake(handler){
+ const host={onmessage:null,postMessage(raw){const m=JSON.parse(raw);queueMicrotask(()=>host.onmessage?.({data:JSON.stringify({id:m.id,...handler(m)})}))}};
+ globalThis.window={FlintVideo:host};return host;
+}
+test('native video streams exact bottom-up RGBA bytes, frame indices and explicit finish',async()=>{
+ const ops=[],chunks=[];fake(m=>{ops.push(m.op);if(m.op==='chunk'){const bytes=Buffer.from(m.data,'base64');assert.ok(bytes.length<=131072);chunks.push(bytes)}if(m.op==='frame')assert.equal(m.index,0);return {ok:true,detail:'test-avc'}});
+ assert.equal(nativeVideoAvailable(),true);
+ const s=await openNativeVideo(settings),data=Uint8Array.from({length:256*256*4},(_,i)=>i%251);
+ assert.equal(s.codec,'test-avc');await s.frame({width:256,height:256,data},0,()=>false);await s.finish();await s.dispose();
+ assert.deepEqual(ops,['begin','chunk','chunk','frame','finish']);assert.deepEqual(Buffer.concat(chunks),Buffer.from(data));
+});
+test('abort releases session without committing an incomplete frame',async()=>{
+ const ops=[];fake(m=>{ops.push(m.op);return {ok:true}});
+ const s=await openNativeVideo(settings);
+ await assert.rejects(s.frame({width:256,height:256,data:new Uint8Array(256*256*4)},0,()=>true),/cancelled/);await s.dispose();
+ assert.deepEqual(ops,['begin','abort']);
+});
+test('unsupported native configuration leaves a subsequent export available',async()=>{
+ fake(()=>({ok:false,error:'No compatible encoder'}));await assert.rejects(openNativeVideo(settings),/No compatible/);
+ fake(()=>({ok:true}));const s=await openNativeVideo(settings);await s.dispose();
+});

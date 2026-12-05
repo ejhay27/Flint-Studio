@@ -42,3 +42,32 @@ test('AAC PCM must finish with the exact sample count before video and mux final
   assert.deepEqual([...Buffer.concat(received)],Array.from({length:16},(_,i)=>i+1));
  }finally{await s.dispose()}
 });
+
+test('negotiated binary frames use bounded packets with request ID and stream kind',async()=>{
+ const received=[],ops=[];
+ const host={onmessage:null,postMessage(raw){
+  let id;
+  if(typeof raw==='string'){const m=JSON.parse(raw);id=m.id;ops.push(m.op)}
+  else{
+   assert.ok(raw instanceof ArrayBuffer);
+   assert.ok(raw.byteLength<=524288+8);
+   const header=new DataView(raw);
+   id=String(header.getUint32(0,true));const kind=header.getUint32(4,true);
+   received.push({kind,data:Buffer.from(raw.slice(8))});ops.push('binary');
+  }
+  queueMicrotask(()=>host.onmessage?.({data:JSON.stringify({id,ok:true,binary:true})}));
+ }};
+ globalThis.window={FlintVideo:host};
+ const s=await openNativeVideo({...settings,width:512,height:512,audioSamples:4});
+ try{
+  assert.equal(s.transport,'binary');
+  const pcm=Uint8Array.from({length:16},(_,i)=>i);
+  await s.audio(pcm,()=>false);await s.finishAudio();
+  const pixels=Uint8Array.from({length:512*512*4},(_,i)=>i%251);
+  await s.frame({width:512,height:512,data:pixels},0,()=>false);await s.finish();
+  assert.deepEqual(ops,['begin','binary','audioFinish','binary','binary','frame','finish']);
+  assert.deepEqual(received.map(r=>r.kind),[2,1,1]);
+  assert.deepEqual(received[0].data,Buffer.from(pcm));
+  assert.deepEqual(Buffer.concat(received.slice(1).map(r=>r.data)),Buffer.from(pixels));
+ }finally{await s.dispose()}
+});

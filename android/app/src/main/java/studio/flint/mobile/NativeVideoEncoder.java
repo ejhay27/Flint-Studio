@@ -67,8 +67,10 @@ final class NativeVideoEncoder implements AutoCloseable {
         System.arraycopy(bytes,0,rgba,received,bytes.length);received+=bytes.length;
     }
     private static int clamp(int n){return Math.max(0,Math.min(255,n));}
-    private static void put(Image.Plane plane,int x,int y,int value){
-        ByteBuffer b=plane.getBuffer();b.put(b.position()+y*plane.getRowStride()+x*plane.getPixelStride(),(byte)clamp(value));
+    private static final class PlaneWriter {
+        final ByteBuffer data;final int offset,row,pixel;
+        PlaneWriter(Image.Plane plane){data=plane.getBuffer();offset=data.position();row=plane.getRowStride();pixel=plane.getPixelStride();}
+        void put(int x,int y,int value){data.put(offset+y*row+x*pixel,(byte)clamp(value));}
     }
     private int pixel(int x,int y,int c){
         // GPU readback is bottom-up; composite transparent pixels onto black.
@@ -78,15 +80,16 @@ final class NativeVideoEncoder implements AutoCloseable {
     private void convert(Image image)throws IOException{
         Image.Plane[] p=image.getPlanes();
         if(p.length!=3||image.getWidth()<width||image.getHeight()<height)throw new IOException("Unexpected encoder input layout");
+        PlaneWriter yPlane=new PlaneWriter(p[0]),uPlane=new PlaneWriter(p[1]),vPlane=new PlaneWriter(p[2]);
         for(int y=0;y<height;y++)for(int x=0;x<width;x++){
             int r=pixel(x,y,0),g=pixel(x,y,1),b=pixel(x,y,2);
-            put(p[0],x,y,16+((47*r+157*g+16*b+128)>>8));
+            yPlane.put(x,y,16+((47*r+157*g+16*b+128)>>8));
         }
         for(int y=0;y<height;y+=2)for(int x=0;x<width;x+=2){
             int r=0,g=0,b=0;
             for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){r+=pixel(x+dx,y+dy,0);g+=pixel(x+dx,y+dy,1);b+=pixel(x+dx,y+dy,2);}
-            put(p[1],x/2,y/2,128+((-26*r-87*g+112*b+512)>>10));
-            put(p[2],x/2,y/2,128+((112*r-102*g-10*b+512)>>10));
+            uPlane.put(x/2,y/2,128+((-26*r-87*g+112*b+512)>>10));
+            vPlane.put(x/2,y/2,128+((112*r-102*g-10*b+512)>>10));
         }
     }
     private int inputIndex()throws IOException{

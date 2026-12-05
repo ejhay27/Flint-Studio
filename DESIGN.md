@@ -124,3 +124,15 @@ are advertised. Full preservation paths and directive text:docs/phase4a-m5.md.
 
 ## Phase 4A M6 — Timeline working surface
 Retain M2–M5 tokens and restrained chrome. Both clip edges use the existing signal color; named row controls and shared snap state replace inert/fake state. The phone header remains 72px, rows 52px; tablet/desktop rows are 48px. Timeline Edit exposes real ripple-delete, marker and reorder actions; phone uses its existing Tools sheet. No decorative branding or new icon family. The track/header subtree is memoized and viewport-virtualized; playback moves only its playhead. See docs/phase4a-m6.md for preservation, source-frame units, measured fixture and explicit reliability limits.
+
+## FX-M4 — Manual cutout working surface
+
+Continue the editing-bay tokens and Lucide family. Image/video Properties opens a
+dedicated native modal: content-first painting canvas,44px Erase/Restore/Pan and
+history actions, Image/Mask view, bounded fit/zoom, brush diameter/hardness and
+feather/signed edge controls. Phone uses the entire viewport with a two-column
+control shelf; larger screens use a bounded1100×900px working surface. Aspect fit
+is measured, not stretched. Source pixels remain unchanged; pointer drafts are
+cancelable, release commits once, and no path-transform/keyframe buttons pretend
+to animate the static composition-space brush. Existing path controls remain
+available for original masks. No model, new palette, font, dependency or branding.

@@ -1,5 +1,6 @@
-import React,{memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Eye,EyeOff,Lock,Unlock,Volume2,MoreHorizontal,Video,Image,Music,Type,Shapes,Camera,Layers,Move,Diamond,AudioLines} from 'lucide-react';
+import {groupRows} from './groupHierarchy';
+import React,{memo,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {Eye,EyeOff,Lock,Unlock,Volume2,MoreHorizontal,Video,Image,Music,Type,Shapes,Camera,Layers,Move,Diamond,AudioLines,ChevronRight,ChevronDown} from 'lucide-react';
 import {usePhoneTimeline,PhoneClipThumbnail} from './mobileWorkspace';
 import {moveLayers,trimLayer,snapFrame} from './timelineEdits';
 import {visibleRulerTicks} from './editingUX';
@@ -12,7 +13,7 @@ export type TimelineActions={
   media:(l:Layer)=>HTMLVideoElement|HTMLImageElement|undefined;
   marker:(id:string,remove?:boolean)=>void;
 };
-type Props={project:Project;selected:string;selectedIds:string[];zoom:number;multi:boolean;
+type Props={collapsed:ReadonlySet<string>;onToggleGroup:(id:string)=>void;project:Project;selected:string;selectedIds:string[];zoom:number;multi:boolean;
   snap:boolean;beatFrames:number[];snapBeats:number[];epoch:number;phone:boolean;actions:TimelineActions};
 const icon=(kind:Layer['kind'])=>({video:Video,image:Image,audio:Music,text:Type,shape:Shapes,camera:Camera,group:Layers,comp:Layers,null:Move,particle:Shapes,adjustment:Layers}[kind]);
 const fmt=(n:number,fps:number)=>`${Math.floor(n/fps)}s : ${n%fps}`;
@@ -35,9 +36,10 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
   const [context,setContext]=useState<string|null>(null);
   const renders=useRef(0);renders.current++;
   const row=p.phone?52:48,ruler=28,overscan=3;
-  const start=Math.max(0,Math.floor((view.y-ruler)/row)-overscan);
-  const end=Math.min(project.layers.length,Math.ceil((view.y+view.h)/row)+overscan);
-  const visible=project.layers.slice(start,end);
+  const rows=useMemo(()=>groupRows(project.layers,p.collapsed),[project.layers,p.collapsed]);
+  const start=Math.min(rows.length,Math.max(0,Math.floor((view.y-ruler)/row)-overscan));
+  const end=Math.min(rows.length,Math.ceil((view.y+view.h)/row)+overscan);
+  const visible=rows.slice(start,end).map(r=>r.layer);const rowById=new Map(rows.slice(start,end).map(r=>[r.layer.id,r]));
   const playhead=()=>Number(scroll.current?.querySelector<HTMLElement>('.playhead')?.dataset.frame||0);
   const targets=(exclude:string[])=>[0,total,playhead(),...(project.markers||[]).map(m=>m.frame),
     ...project.layers.filter(l=>!exclude.includes(l.id)).flatMap(l=>[l.start,l.start+l.duration])];
@@ -112,29 +114,29 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
       actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?trimLayer(x,edge,boundary,fps,total):x)}));
     }
   };
-  const height=project.layers.length*row;
+  const height=rows.length*row;
   const ticks=visibleRulerTicks(total,fps,px,view.x,view.w);
   return <div className="timeline-body" data-timeline-renders={renders.current} data-rendered-rows={visible.length}>
     <div className="track-sidebar" ref={sidebar}><div className="ruler-space">TRACK</div>
-      <div style={{height:Math.min(start,project.layers.length)*row}}/>
+      <div style={{height:Math.min(start,rows.length)*row}}/>
       {visible.map(l=><div key={l.id} role="button" tabIndex={0} aria-label={`Select layer ${l.name}`}
         aria-pressed={selectedIds.includes(l.id)} data-kind={l.kind} className={'track-name '+(selected===l.id?'selected':'')} style={{height:row,minHeight:row}}
         draggable={!l.locked} onDragStart={e=>e.dataTransfer.setData('text/flint-layer',l.id)}
         onDragOver={e=>e.preventDefault()} onDrop={e=>{
           const id=e.dataTransfer.getData('text/flint-layer');
           if(!id||l.locked)return;actions.edit(doc=>{const layers=[...doc.layers],a=layers.findIndex(x=>x.id===id),b=layers.findIndex(x=>x.id===l.id);
-            if(a<0||b<0||layers.slice(Math.min(a,b),Math.max(a,b)+1).some(x=>x.locked))return doc;const [item]=layers.splice(a,1);layers.splice(b,0,item);return {...doc,layers}});
+            if(a<0||b<0||layers[a].parentId!==layers[b].parentId||layers.slice(Math.min(a,b),Math.max(a,b)+1).some(x=>x.locked))return doc;const [item]=layers.splice(a,1);layers.splice(b,0,item);return {...doc,layers}});
         }}
         onClick={e=>actions.select(l.id,e.shiftKey||e.metaKey||e.ctrlKey||p.multi)}
         onKeyDown={e=>{if((e.target as HTMLElement)!==e.currentTarget)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();actions.select(l.id,e.shiftKey||p.multi)}}}>
         <button aria-label={`${l.visible?'Hide':'Show'} ${l.name}`} onClick={e=>{e.stopPropagation();actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?{...x,visible:!x.visible}:x)}))}}>{l.visible?<Eye size={13}/>:<EyeOff size={13}/>}</button>
         <button aria-label={`${l.locked?'Unlock':'Lock'} ${l.name}`} onClick={e=>{e.stopPropagation();actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))}}>{l.locked?<Lock size={12}/>:<Unlock size={12}/>}</button>
         {l.kind==='audio'&&<button aria-label={`${l.muted?'Unmute':'Mute'} ${l.name}`} onClick={e=>{e.stopPropagation();actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?{...x,muted:!x.muted}:x)}))}}><Volume2 size={12}/></button>}
-        <span className="track-kind" data-kind={l.kind}>{React.createElement(icon(l.kind),{size:14})}</span><span className="track-title">{l.name}</span>
+        <span className="group-indent" aria-hidden="true" style={{width:Math.min(3,rowById.get(l.id)?.depth||0)*6}}/>{l.kind==='group'&&!!rowById.get(l.id)?.childCount&&<button className="group-disclosure" aria-label={(p.collapsed.has(l.id)?'Expand ':'Collapse ')+l.name} aria-expanded={!p.collapsed.has(l.id)} onClick={e=>{e.stopPropagation();p.onToggleGroup(l.id)}}>{p.collapsed.has(l.id)?<ChevronRight size={16}/>:<ChevronDown size={16}/>}</button>}<span className="track-kind" data-kind={l.kind}>{React.createElement(icon(l.kind),{size:14})}</span><span className="track-title">{l.name}</span>
         {[[l.masks?.length,'MSK'],[l.trackMatte,'MTT'],[l.track,'TRK'],[l.stabilize,'STB'],[l.cornerPin,'PIN'],[l.kind==='comp','CMP']].map(([show,label])=>show?<span key={String(label)} className="clip-tag">{String(label)}</span>:null)}
         <button className="more-layer" aria-label={`Properties of ${l.name}`} onClick={e=>{e.stopPropagation();actions.select(l.id);actions.inspect()}}><MoreHorizontal size={13}/></button>
       </div>)}
-      <div style={{height:Math.max(0,project.layers.length-end)*row}}/>
+      <div style={{height:Math.max(0,rows.length-end)*row}}/>
     </div>
     <div className="timeline-scroll" ref={scroll} {...touch}
       onScroll={e=>{const el=e.currentTarget;if(sidebar.current)sidebar.current.scrollTop=el.scrollTop;if(!viewRaf.current)viewRaf.current=requestAnimationFrame(()=>{viewRaf.current=0;if(el.isConnected)measureView(el)})}}
@@ -195,7 +197,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
             </div>}
           </div>;
         })}
-        <div style={{height:Math.max(0,project.layers.length-end)*row}}/>
+        <div style={{height:Math.max(0,rows.length-end)*row}}/>
         <div className="playhead" data-frame="0" style={{left:0}}><i/></div>
       </div>
     </div>

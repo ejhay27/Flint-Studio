@@ -268,3 +268,20 @@ test('valid image import and corrupt image rejection keep the mobile editor aliv
  await expect(page.locator('.clip-block')).toHaveCount(1);
  await expect(page.locator('.timeline-scroll')).toBeVisible();
 });
+
+test('phone composition presets and grouped export remain functional',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.getByRole('button',{name:'New project',exact:true}).tap();
+ await page.getByRole('button',{name:'Portrait',exact:true}).tap();
+ await expect(page.getByLabel('Width',{exact:true})).toHaveValue('1080');
+ await expect(page.getByLabel('Height',{exact:true})).toHaveValue('1920');
+ await page.getByRole('button',{name:'Create project',exact:true}).tap();
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+ await page.getByRole('button',{name:'Export',exact:true}).tap();
+ const panel=page.getByRole('dialog',{name:'Export project'});
+ await expect(panel.getByRole('heading',{name:'Video',exact:true})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'MP4 (H.264 / AAC)',exact:true})).toBeVisible();
+ await expect(panel.getByRole('heading',{name:'Project files',exact:true})).toBeAttached();
+ await panel.getByRole('button',{name:'Close export',exact:true}).tap();
+ await expect(panel).toHaveCount(0);
+});

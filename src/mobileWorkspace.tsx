@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent} from 'react';
 import {trimLayer} from './timelineEdits';
 import type {Layer, Project} from './workspace';
 
@@ -66,8 +66,11 @@ export function usePhoneTimeline(options:{
     transitionUid?:string;transitionStart?:number;transitionDuration?:number;transitionMax?:number;
   }|null>(null);
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const zoomRaf=useRef(0),scrollRaf=useRef(0);
-  const cancelZoom=()=>{cancelAnimationFrame(zoomRaf.current);cancelAnimationFrame(scrollRaf.current);zoomRaf.current=scrollRaf.current=0};
+  const zoomRaf=useRef(0);
+  const pendingZoom=useRef<{el:HTMLDivElement;zoom:number;left:number}|null>(null);
+  const anchorAfterLayout=useRef<{el:HTMLDivElement;zoom:number;left:number}|null>(null);
+  const cancelZoom=()=>{cancelAnimationFrame(zoomRaf.current);zoomRaf.current=0;pendingZoom.current=null;anchorAfterLayout.current=null};
+  useLayoutEffect(()=>{const p=anchorAfterLayout.current;if(p&&p.zoom===options.zoom){anchorAfterLayout.current=null;if(p.el.isConnected)p.el.scrollLeft=p.left}},[options.zoom]);
   const clearTimer=()=>{if(timer.current)clearTimeout(timer.current);timer.current=null};
   const resetVisual=()=>{const g=gesture.current;if(g?.node){g.node.style.left=g.left;g.node.style.width=g.width}};
   useEffect(()=>()=>{clearTimer();cancelZoom();resetVisual();points.current.clear()},[]);
@@ -78,6 +81,7 @@ export function usePhoneTimeline(options:{
     e.stopPropagation(); // CSS touch-action owns native pan/zoom, not click cancellation.
     const el=e.currentTarget,o=latest.current,px=4*o.zoom;
     if(phase==='down'){
+      if(points.current.size>=2){clearTimer();cancelZoom();resetVisual();gesture.current=null;points.current.clear();return}
       points.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
       el.setPointerCapture(e.pointerId);
       if(points.current.size===1){
@@ -112,9 +116,8 @@ export function usePhoneTimeline(options:{
       if(g.mode==='pinch'){
         if(points.current.size===2){
           const [a,b]=[...points.current.values()],z=clampZoom(g.zoom*distance(a,b)/Math.max(1,g.distance)),r=el.getBoundingClientRect();
-          cancelZoom();
-          const local=(a.x+b.x)/2-r.left,anchor=g.anchor;
-          zoomRaf.current=requestAnimationFrame(()=>{zoomRaf.current=0;latest.current.setZoom(z);scrollRaf.current=requestAnimationFrame(()=>{scrollRaf.current=0;if(el.isConnected)el.scrollLeft=anchor*4*z-local})});
+          pendingZoom.current={el,zoom:z,left:g.anchor*4*z-((a.x+b.x)/2-r.left)};
+          if(!zoomRaf.current)zoomRaf.current=requestAnimationFrame(()=>{zoomRaf.current=0;const p=pendingZoom.current;pendingZoom.current=null;if(!p||!p.el.isConnected)return;if(p.zoom===latest.current.zoom){anchorAfterLayout.current=null;p.el.scrollLeft=p.left}else{anchorAfterLayout.current=p;latest.current.setZoom(p.zoom)}});
         }
         return;
       }
@@ -178,6 +181,7 @@ export function usePhonePreview(enabled:boolean) {
   const handlers={
     onPointerDown:(e:ReactPointerEvent<HTMLDivElement>)=>{
       if(!enabled||e.pointerType!=='touch'||(e.target as HTMLElement).closest('button,.trace-panel,.camera-guide-overlay'))return;
+      if(points.current.size>=2){points.current.clear();return}
       e.currentTarget.setPointerCapture(e.pointerId);
       points.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
       const p=[...points.current.values()],a=p[0],b=p[1]||a;

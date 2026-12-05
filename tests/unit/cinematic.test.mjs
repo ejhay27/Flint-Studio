@@ -19,3 +19,12 @@ test('subframe callbacks are sequential, cancellation and mismatched dimensions 
 test('focus distance and near/far blur are bounded',()=>{
  const lens=normalizeDof({focusDistance:100,focusRange:50,blurRadius:20});assert.equal(circleOfConfusion(100,lens),0);assert.equal(circleOfConfusion(75,lens),10);assert.equal(circleOfConfusion(125,lens),10);assert.equal(circleOfConfusion(200,lens),20);assert.equal(normalizeDof({blurRadius:999}).blurRadius,32);
 });
+
+test('optional temporal backend is selected and always released after success or failure',async()=>{
+ let released=0,created=0;
+ const factory=(w,h)=>{created++;const a=new TemporalAccumulator(w,h);return {add:f=>a.add(f),finish:()=>a.finish(),dispose:()=>{released++}}};
+ const result=await renderShutterFrame([0,1],async t=>t?px(255,255,255,255):px(0,0,0,255),()=>false,factory);
+ assert.deepEqual([...result.data],[188,188,188,255]);assert.equal(created,1);assert.equal(released,1);
+ await assert.rejects(()=>renderShutterFrame([0,1],async t=>{if(t)throw Error('decode failed');return px(0,0,0,255)},()=>false,factory),/decode failed/);
+ assert.equal(released,2);
+});

@@ -1,3 +1,4 @@
+import {shiftLens} from './cameraLens';
 import {shiftMaskAnimation} from './maskProperties';
 import {trimSpeedRamp} from './retiming';
 import type { Layer } from './workspace';
@@ -14,6 +15,7 @@ function shiftLayer(layer: Layer, delta: number): Layer {
     ...layer,
     start: layer.start + delta,
     keys: shiftKeys(layer.keys, delta),
+    ...(layer.cameraLens&&{cameraLens:shiftLens(layer.cameraLens,delta)}),
     ...(layer.vectorKeys && {vectorKeys:shiftKeys(layer.vectorKeys,delta)}),
     ...(layer.trimPath && {trimPath:{...layer.trimPath,keys:shiftKeys(layer.trimPath.keys,delta)}}),
     ...(layer.motionPath && {motionPath:{...layer.motionPath,keys:shiftKeys(layer.motionPath.keys,delta)}}),

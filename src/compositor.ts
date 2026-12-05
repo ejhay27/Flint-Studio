@@ -126,7 +126,8 @@ export type RenderOptions = {
   /** Composition buffer scale (1 = full resolution). */
   scale?: number;
   /** Optional camera lens blur; depth is sampled from each spatial pass. */
-  dof?: DepthOfField;
+  dof?: DepthOfField&{blades?:number;anamorphic?:number};
+  lensDistortion?:number;
   /** Editor helpers (null/camera axes) that stay visible in every pass. */
   always?: THREE.Object3D[];
 };
@@ -386,6 +387,7 @@ uniform sampler2D tDepth;
 uniform vec2 uTexel;
 uniform vec4 uLens;
 uniform vec2 uClip;
+uniform vec2 uAperture;
 float viewDepth(vec2 uv){
  float z=texture2D(tDepth,uv).r;
  return uClip.x*uClip.y/max(.00001,uClip.y-(uClip.y-uClip.x)*z);
@@ -400,7 +402,8 @@ void main(){
   float fi=float(i);
   float angle=fi*2.39996323;
   float dist=sqrt((fi+.5)/16.0)*radius;
-  vec2 uv=clamp(vUv+vec2(cos(angle),sin(angle))*dist*uTexel,vec2(0.0),vec2(1.0));
+  float n=max(3.0,uAperture.x),sector=6.2831853/n,polygon=cos(3.14159265/n)/max(.1,cos(mod(angle+sector*.5,sector)-sector*.5));
+  vec2 uv=clamp(vUv+vec2(cos(angle)*uAperture.y,sin(angle))*dist*polygon*uTexel,vec2(0.0),vec2(1.0));
   vec4 q=texture2D(tInput,uv);
   float allowed=q.a<.02?1.0:smoothstep(dist-.75,dist+.75,coc(uv));
   sum+=vec4(q.rgb*q.a,q.a)*allowed;weights+=allowed;
@@ -433,6 +436,7 @@ export class FlintCompositor {
   private compMat: THREE.ShaderMaterial;
   private blitMat: THREE.ShaderMaterial;
   private dofMat:THREE.ShaderMaterial;
+  private lensMat:THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
   private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
@@ -508,7 +512,8 @@ export class FlintCompositor {
     });
     this.motionMat=new THREE.ShaderMaterial({uniforms:{tSrc:{value:null},uWeight:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tSrc; uniform float uWeight; void main(){gl_FragColor=texture2D(tSrc,vUv)*uWeight;}',transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor});
     const geo = new THREE.PlaneGeometry(2, 2);
-    this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)},uAperture:{value:new THREE.Vector2(12,1)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.lensMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uDistortion:{value:0},uAspect:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tInput; uniform float uDistortion; uniform float uAspect; void main(){vec2 p=(vUv-.5)*2.; p.x*=uAspect; float r=dot(p,p)/max(1.,uAspect*uAspect); p*=1.+uDistortion*r; p.x/=uAspect; vec2 uv=p*.5+.5; if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))gl_FragColor=vec4(0.);else gl_FragColor=texture2D(tInput,uv);}',depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.quad = new THREE.Mesh(geo, this.blitMat);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
@@ -666,7 +671,7 @@ export class FlintCompositor {
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
     this.compMat.dispose();
-    this.blitMat.dispose();this.dofMat.dispose();
+    this.blitMat.dispose();this.dofMat.dispose();this.lensMat.dispose();
     this.quad.geometry.dispose();
     this.stats.targets = 0;
     this.stats.textureBytes = 0;
@@ -793,8 +798,9 @@ export class FlintCompositor {
 
     const lens=normalizeDof(opts.dof),perspective=opts.camera instanceof THREE.PerspectiveCamera?opts.camera:null;
     const useDof=!!(lens&&lens.blurRadius>0&&perspective&&this.renderer.capabilities.isWebGL2);
+    const distortion=Math.max(-.5,Math.min(.5,opts.lensDistortion||0));
     const layered =
-      useDof || !!opts.offscreen ||
+      Math.abs(distortion)>.0001 || useDof || !!opts.offscreen ||
       this.isLayered(opts.items);
     this.stats.mode = layered ? 'composite' : 'direct';
 
@@ -922,7 +928,7 @@ export class FlintCompositor {
       if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
         const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget;
         const u=this.dofMat.uniforms;u.tInput.value=layerTex;u.tDepth.value=layerRT.rt.depthTexture;
-        u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);
+        u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);u.uAperture.value.set(opts.dof?.blades??12,opts.dof?.anamorphic??1);
         this.drawQuad(this.dofMat,out);layerTex=out.rt.texture;
       }
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
@@ -944,7 +950,8 @@ export class FlintCompositor {
 
       return acc;
     };
-    const acc=renderItems(opts.items,0,[a,b],opts.background);
+    let acc=renderItems(opts.items,0,[a,b],opts.background);
+    if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

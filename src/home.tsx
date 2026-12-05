@@ -1,4 +1,5 @@
 import Dialog from './libraryDialog';
+import {readProjectPackage} from './projectPackage';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Plus,FolderOpen,Search,Settings,Copy,Pencil,Trash2,Film,MoreHorizontal} from 'lucide-react';
 import Editor,{makeProject,normalizeProject,type Project} from './workspace';
@@ -88,7 +89,7 @@ export default function Studio() {
   const importFile=async(file:File)=>{
     setError('');setMessage('');
     try{
-      const document=normalizeProject(JSON.parse(await file.text()));
+      const document=file.name.toLowerCase().endsWith('.flintpack')?await readProjectPackage(file,normalizeProject):normalizeProject(JSON.parse(await file.text()));
       const before=revision.current;
       if(session&&!await persist())return;
       if(session&&before!==revision.current){setError('The draft changed while opening. Save it, then try again.');return}
@@ -124,7 +125,7 @@ export default function Studio() {
     <section className="library-actions" aria-label="Library actions">
       <button className="library-primary" disabled={!ready} onClick={()=>openModal({kind:'new'})}><Plus size={18}/>New project</button>
       <button disabled={!ready} onClick={()=>importRef.current?.click()}><FolderOpen size={18}/>Open / import</button>
-      <input ref={importRef} hidden type="file" aria-label="Open project file" accept=".flint,.json,application/json" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/>
+      <input ref={importRef} hidden type="file" aria-label="Open project file" accept=".flint,.flintpack,.json,application/json,application/octet-stream" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importFile(f)}}/>
       <span className="library-storage">Local library</span>
     </section>
     {error&&!modal&&<div className="library-error" role="alert">{error}{!ready?<button onClick={()=>void initialize()}>Retry library</button>:<button onClick={()=>setError('')}>Dismiss</button>}</div>}
@@ -147,7 +148,7 @@ export default function Studio() {
         </div></details></div>
       </li>)}</ul>}
     </section>
-    <footer className="library-footnote">Stored in this browser. .flint files do not include media.</footer>
+    <footer className="library-footnote">Stored in this browser. .flint documents reference media; .flintpack bundles media for transfer.</footer>
     {modal&&<Dialog title={modal.kind==='new'?'New project':modal.kind==='settings'?'Settings':modal.kind==='rename'?'Rename project':'Delete project'} onClose={()=>{if(!busy)setModal(null)}}>
       <form onSubmit={saveModal}>
         {modal.kind==='delete'?<p>Delete “{modal.entry.document.name}” from this browser? Downloaded files and other projects are not deleted. This cannot be undone.</p>:<>

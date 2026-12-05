@@ -335,3 +335,14 @@ button:disabled{opacity:.45}
 .audio-fade-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .audio-fade-presets button{min-height:36px;background:var(--surface-control);font-size:12px}
 @media(max-width:699px){.audio-fade-presets button,.audio-slider input,.audio-scrub input{min-height:44px}}
+
+/* Auto Beat markers encode onset type, not a predicted tempo grid. */
+.auto-beat-controls{display:grid;gap:9px}
+.auto-beat-controls .text-property-heading{margin:4px 0 0}
+.auto-beat-action:not(:disabled){background:var(--signal);color:var(--signal-ink);font-weight:650}
+.auto-beat-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--text-secondary)}
+.auto-beat-legend span::before{content:'';display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;background:var(--beat-color)}
+[data-kind=bass],[data-beat-kind=bass]{--beat-color:#90bdce}
+[data-kind=impact],[data-beat-kind=impact]{--beat-color:#e1bb77}
+[data-kind=both],[data-beat-kind=both]{--beat-color:#c2a9db}
+.clip-beat[data-beat-kind]{background:var(--beat-color,#a8b894)}

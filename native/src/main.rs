@@ -7,6 +7,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("flint-core {} ABI {}", env!("CARGO_PKG_VERSION"), ABI_VERSION);
         return Ok(());
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(result) = flint_core::codec::dispatch(&args) { return result; }
     if args.len() < 6 || args[0] != "shutter" || args.len() - 4 > MAX_SAMPLES as usize {
         return Err("usage: flint-core shutter WIDTH HEIGHT OUTPUT.rgba INPUT1.rgba INPUT2.rgba [INPUT3.rgba ... INPUT8.rgba]".into());
     }

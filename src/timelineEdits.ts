@@ -1,3 +1,4 @@
+import {trimSpeedRamp} from './retiming';
 import type { Layer } from './workspace';
 
 // Source in-points are frames, matching existing saved documents and audio.ts.
@@ -32,6 +33,7 @@ function sourceRate(layer: TimedLayer): number {
 }
 
 function withSourceDelta(layer: TimedLayer, delta: number): Layer {
+  if(layer.kind==='video'&&layer.speedRamp){const patch=trimSpeedRamp(layer.speedRamp,sourceOffset(layer),delta);return {...layer,...patch,...(layer.trimStart!==undefined&&{trimStart:patch.inPoint})}}
   const offset = Math.max(0, sourceOffset(layer) + delta * sourceRate(layer));
   if (layer.kind === 'audio') return { ...layer, audioOffset: offset };
   if (layer.kind === 'video') return {
@@ -63,7 +65,7 @@ export function trimLayer(layer: Layer, edge: 'start' | 'end', boundaryFrame: nu
   }
   let min = 0;
   if (layer.kind === 'audio' || layer.kind === 'video') {
-    min = Math.max(min, Math.ceil(layer.start - sourceOffset(layer) / sourceRate(layer)));
+    min = layer.kind==='video'&&layer.speedRamp ? Math.max(min,layer.start) : Math.max(min, Math.ceil(layer.start - sourceOffset(layer) / sourceRate(layer)));
   }
   const max = Math.min(end - 1, total - 1);
   if (max < min) return layer;

@@ -1,0 +1,105 @@
+name: Flint Android
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'native/**'
+      - 'scripts/install-native-core.mjs'
+      - 'scripts/android-alpha-smoke.sh'
+      - 'package*.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flint-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: npm ci
+      - run: npm run test:unit
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --manifest-path native/Cargo.toml --release --locked --lib --target wasm32-unknown-unknown
+      - run: node native/tests/wasm-smoke.mjs native/target/wasm32-unknown-unknown/release/flint_core.wasm
+      - run: node scripts/install-native-core.mjs
+      - run: npm run build
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Assemble debug and instrumentation APKs
+        shell: bash
+        run: |
+          set -o pipefail
+          if gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle-build.log; then
+            exit 0
+          fi
+          # A missing remote artifact can be a transient repository/cache issue.
+          # Retry dependency resolution once; do not hide compilation failures.
+          if grep -Eq 'Could not resolve all artifacts|Could not find org\.jetbrains\.kotlin:kotlin-stdlib-jdk8|Could not GET' gradle-build.log; then
+            gradle -p android --no-daemon --refresh-dependencies :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle-retry.log
+          else
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Flint-Android-build-diagnostics
+          path: |
+            gradle-build.log
+            gradle-retry.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flint-Android-debug
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Flint-Android-debug
+          path: alpha-apks
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and exercise Android debug build
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-alpha-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Flint-Android-alpha-report
+          path: android-alpha-report/
+          if-no-files-found: ignore

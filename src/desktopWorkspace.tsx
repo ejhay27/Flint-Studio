@@ -22,7 +22,7 @@ const clamp=(n:number,min:number,max:number)=>Math.round(Math.max(min,Math.min(m
 export function useWorkspaceArrangement(layout:WorkspaceLayout,left:(v:boolean)=>void,right:(v:boolean)=>void) {
   const [settings,setSettings]=useState(stored);
   const [viewport,setViewport]=useState({width:innerWidth,height:innerHeight});
-  const portrait=layout==='tablet'&&viewport.width<900;
+  const portrait=layout==='tablet'&&viewport.width<900&&viewport.height>viewport.width;
   const bucket=layout==='phone'?'phone':portrait?'portrait':layout;
   const initial=defaults[settings.preset];
   const raw=settings.sizes[`${settings.preset}-${bucket}`]||initial;

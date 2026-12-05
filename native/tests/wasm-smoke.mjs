@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const path=process.argv[2];
+const {instance}=await WebAssembly.instantiate(await readFile(path),{});
+const e=instance.exports;
+assert.equal(e.flint_abi_version(),1);
+assert.equal(e.flint_begin(0,1),0);
+assert.equal(e.flint_begin(1,1),1);
+const view=()=>new Uint8Array(e.memory.buffer,e.flint_buffer_ptr(),e.flint_buffer_len());
+view().set([0,0,0,255]);assert.equal(e.flint_add(),1);
+view().set([255,255,255,255]);assert.equal(e.flint_add(),1);
+assert.equal(e.flint_finish(),1);
+assert.deepEqual([...view()],[188,188,188,255]);
+e.flint_release();assert.equal(e.flint_buffer_len(),0);
+assert.equal(e.flint_add(),0);
+console.log('Rust WASM ABI smoke test passed');

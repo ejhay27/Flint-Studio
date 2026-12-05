@@ -1,3 +1,4 @@
+import {BATCH_EFFECTS,batchEffectVector,BATCH_EFFECT_SHADER} from './effectLibraryBatch';
 import type {EffectDefinition,EffectInstance} from './effects';
 const kinds=['video','image','text','shape','group','particle','adjustment'];
 const number=(key:string,label:string,initial:number,min:number,max:number,step=.01)=>({key,label,initial,min,max,step});
@@ -16,10 +17,12 @@ export const LIBRARY_EFFECTS:EffectDefinition[]=[
  {id:'swirl',name:'Swirl',category:'Distortion',description:'Radially weighted angular displacement',shader:27,kinds,params:[number('angle','Angle',90,-180,180,1),number('radius','Radius',.65,.1,1)]},
  {id:'bulge',name:'Bulge / Pinch',category:'Distortion',description:'Signed radial lens displacement',shader:28,kinds,params:[number('amount','Amount',.6,-1,1),number('radius','Radius',.65,.1,1)]},
  {id:'checker-pattern',name:'Checker Pattern',category:'Procedural',description:'Parameterized two-dimensional checker overlay',shader:29,kinds,params:[number('cells','Cells',12,2,64,1),number('strength','Strength',.35,0,1),color('#ded2b7')]},
+ ...BATCH_EFFECTS,
 ];
 
 /** All fields fit the existing scalar/color uniforms and sparse keyframe model. */
 export function libraryEffectVector(effect:EffectInstance,v:Record<string,number|string>):[number,number,number,number]|undefined{
+ const batch=batchEffectVector(effect,v);if(batch)return batch;
  const n=(key:string,fallback=0)=>Number(v[key]??fallback);
  switch(effect.type){
   case 'saturation':return[n('amount',1),0,0,0];
@@ -81,4 +84,5 @@ else if(t==18){
  vec2 grid=floor(baseUv*max(2.0,p.x));
  float cell=mod(grid.x+grid.y,2.0);c.rgb=mix(c.rgb,flintEffectColors[i],cell*clamp(p.y,0.0,1.0));
 }
+${BATCH_EFFECT_SHADER}
 `;

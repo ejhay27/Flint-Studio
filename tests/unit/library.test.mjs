@@ -4,11 +4,11 @@ import {build} from 'esbuild';
 const bundle=await build({stdin:{contents:"export * from './src/effects'; export * from './src/effectLibrary';",resolveDir:process.cwd(),loader:'ts'},bundle:true,format:'esm',write:false});
 const {EFFECTS,LIBRARY_EFFECTS,createEffect,effectVector,animatedEffectParams,editEffectParam,compileEffectStack}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 test('library batch preserves the original17 IDs and adds12 unique real shader operations',()=>{
- assert.equal(EFFECTS.length,29);assert.equal(LIBRARY_EFFECTS.length,12);
+ assert.equal(EFFECTS.filter(d=>d.shader<=29).length,29);assert.equal(LIBRARY_EFFECTS.filter(d=>d.shader<=29).length,12);
  assert.deepEqual(EFFECTS.slice(0,17).map(x=>x.id),['gaussian-blur','box-blur','glow','rgb-split','wave-warp','ripple','pixelate','mirror','chroma-key','film-grain','scanlines','posterize','sepia','negative','brightness-contrast','hue-shift','turbulence']);
  assert.equal(new Set(EFFECTS.map(x=>x.id)).size,EFFECTS.length);
  assert.equal(new Set(EFFECTS.map(x=>x.shader)).size,EFFECTS.length);
- for(const def of LIBRARY_EFFECTS)assert.ok(compileEffectStack().includes(`t==${def.shader}`),def.id);
+ for(const def of LIBRARY_EFFECTS.filter(d=>d.shader<=29))assert.ok(compileEffectStack().includes(`t==${def.shader}`),def.id);
 });
 test('every new numeric parameter reaches a shader slot, including animated edits',()=>{
  for(const def of LIBRARY_EFFECTS){

@@ -318,3 +318,31 @@ test('effect search, favorites, application and inspector section jumps work on 
  await expect(masks).toHaveAttribute('aria-expanded','true');
  await expect(inspector.locator('.mask-add')).toBeVisible();
 });
+
+test('project browser can find, rename and lock a composition layer',async({page})=>{
+ await boot(page);
+ await page.getByRole('button',{name:'Browser',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.getByRole('button',{name:'All layers',exact:true}).tap();
+ const row=browser.locator('.media-layer-row').first();
+ const oldName=await row.locator('strong').innerText();
+ await browser.getByRole('textbox',{name:'Search project layers'}).fill(oldName);
+ await expect(row).toBeVisible();
+ await row.getByRole('button',{name:'Rename '+oldName,exact:true}).tap();
+ await row.getByRole('textbox',{name:'Layer name'}).fill('Renamed layer');
+ await row.getByRole('button',{name:'Save',exact:true}).tap();
+ await browser.getByRole('button',{name:'Clear layer search'}).tap();
+ await browser.getByRole('button',{name:'Lock Renamed layer',exact:true}).tap();
+ await expect(browser.getByRole('button',{name:'Rename Renamed layer',exact:true})).toBeDisabled();
+ await browser.getByRole('button',{name:'Close browser',exact:true}).tap();
+ const data=await save(page);expect(data.layers[0].name).toBe('Renamed layer');expect(data.layers[0].locked).toBe(true);
+});
+test('transition discovery filters by name and requires two visual layers',async({page})=>{
+ await boot(page);
+ await page.getByRole('button',{name:'Browser',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.locator('.tabs').getByRole('button',{name:'Transitions',exact:true}).tap();
+ await browser.getByRole('textbox',{name:'Search transitions'}).fill('Crossfade');
+ await expect(browser.getByRole('button',{name:'Configure Crossfade',exact:true})).toBeDisabled();
+ await expect(browser.getByText('Add two visual layers to create a transition.',{exact:true})).toBeVisible();
+});

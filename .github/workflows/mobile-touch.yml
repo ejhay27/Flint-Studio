@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'src/**'
-      - 'tests/e2e/mobile.spec.ts'
+      - 'tests/e2e/**'
       - 'tests/e2e/scenes.ts'
       - 'playwright.config.ts'
       - 'package*.json'
@@ -26,7 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/e2e/mobile.spec.ts --workers=2
+      - name: Phone and tablet editing regression checks
+        run: npx playwright test tests/e2e/mobile.spec.ts tests/e2e/arrangements.spec.ts tests/e2e/reliability.spec.ts tests/e2e/camera.spec.ts tests/e2e/effect-batch-ui.spec.ts --workers=2
       - uses: actions/upload-artifact@v4
         if: always()
         with:

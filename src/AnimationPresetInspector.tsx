@@ -1,6 +1,7 @@
+import {PRESET_DESCRIPTIONS} from './demoPresets';
 import React,{useState} from 'react';
 import {defaultPreset,normalizePreset,normalizeSavedPresets,PRESET_LABELS,PRESET_SLOTS,presetsFor,type AnimationPreset,type AnimationPresets,type PresetSlot,type PresetName,type SavedPreset} from './animationPresets';
-type Props={value?:AnimationPresets;locked:boolean;selectionCount:number;onApply:(slot:PresetSlot,preset:AnimationPreset|undefined,batch:boolean)=>void;onError:(s:string)=>void};
+type Props={value?:AnimationPresets;locked:boolean;selectionCount:number;onApply:(slot:PresetSlot,preset:AnimationPreset|undefined,batch:boolean)=>void;onError:(s:string)=>void;onPreview:(slot:PresetSlot,preset:AnimationPreset,batch:boolean)=>void};
 const STORAGE='flint.animation-presets.v1';
 function load():SavedPreset[]{try{return normalizeSavedPresets(JSON.parse(localStorage.getItem(STORAGE)||'[]'))}catch{return []}}
 export function AnimationPresetInspector(p:Props){
@@ -12,7 +13,7 @@ export function AnimationPresetInspector(p:Props){
  return <div className="inspect-section">
  <div className="action-grid">{PRESET_SLOTS.map(s=><button key={s} aria-pressed={slot===s} onClick={()=>changeSlot(s)}>{s==='entrance'?'Entrance':s==='exit'?'Exit':'Loop'}</button>)}</div>
  <label className="inline-setting">Animation<select value={chosen} disabled={p.locked} onChange={e=>{const name=e.target.value as PresetName;setChosen(name);setDraft({...draft,name})}}>{presetsFor(slot).map(n=><option key={n} value={n}>{PRESET_LABELS[n]}</option>)}</select></label>
- <label className="inline-setting">{slot==='loop'?'Period (s)':'Duration (s)'}<input type="number" min=".05" max="120" step=".05" disabled={p.locked} value={draft.duration} onChange={e=>edit({duration:+e.target.value})}/></label>
+ <p className="motion-preset-description">{PRESET_DESCRIPTIONS[draft.name]}</p><button className="wide-btn" onClick={()=>p.onPreview(slot,draft,batch)}>Preview animation</button><label className="inline-setting">{slot==='loop'?'Period (s)':'Duration (s)'}<input type="number" min=".05" max="120" step=".05" disabled={p.locked} value={draft.duration} onChange={e=>edit({duration:+e.target.value})}/></label>
  <label className="inline-setting">Strength (%)<input type="number" min="0" max="300" step="5" disabled={p.locked} value={draft.strength} onChange={e=>edit({strength:+e.target.value})}/></label>
  {slot!=='loop'&&<label className="inline-setting">Easing<select value={draft.easing} disabled={p.locked} onChange={e=>edit({easing:e.target.value as AnimationPreset['easing']})}>{['Linear','Ease in','Ease out','Ease in out'].map(n=><option key={n}>{n}</option>)}</select></label>}
  {p.selectionCount>1&&<label className="inline-setting">Apply to selected layers ({p.selectionCount})<input type="checkbox" checked={batch} disabled={p.locked} onChange={e=>setBatch(e.target.checked)}/></label>}

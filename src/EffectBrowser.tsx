@@ -6,7 +6,7 @@ type Props={
  selected?:{name:string;kind:string;locked:boolean;count:number};
  favorites:string[];recent:string[];
  onQuery:(v:string)=>void;onCategory:(v:string)=>void;onFavorite:(id:string)=>void;
- onApply:(id:string)=>void;onStack:()=>void;
+ onApply:(id:string)=>void;onPreview:(def:EffectDefinition)=>void;onStack:()=>void;
 };
 import {filterEffects} from './effectSearch';
 export function EffectBrowser(p:Props){
@@ -24,7 +24,7 @@ export function EffectBrowser(p:Props){
   <div className="effect-results">
    {rows.map(f=>{
     const disabled=!p.selected||p.selected.locked||!f.kinds.includes(p.selected.kind);
-    return <div key={f.id} className="effect-row effect-library-row"><button className="effect-apply" aria-label={'Apply '+f.name} disabled={disabled} onClick={()=>p.onApply(f.id)}><span><strong>{f.name}</strong><small>{f.category} · {f.description}</small></span><Plus size={16}/></button><button className="effect-favorite" aria-label={'Favorite '+f.name} aria-pressed={p.favorites.includes(f.id)} onClick={()=>p.onFavorite(f.id)}><Star size={17} fill={p.favorites.includes(f.id)?'currentColor':'none'}/></button></div>
+    return <div key={f.id} className="effect-row effect-library-row"><button className="effect-apply" aria-label={'Apply '+f.name} disabled={disabled} onClick={()=>p.onApply(f.id)}><span><strong>{f.name}</strong><small>{f.category} · {f.description}</small></span><Plus size={16}/></button><button className="demo-open" aria-label={'Preview '+f.name} onClick={()=>p.onPreview(f)}>Preview</button><button className="effect-favorite" aria-label={'Favorite '+f.name} aria-pressed={p.favorites.includes(f.id)} onClick={()=>p.onFavorite(f.id)}><Star size={17} fill={p.favorites.includes(f.id)?'currentColor':'none'}/></button></div>
    })}
    {!rows.length&&<div className="effect-empty"><strong>No matching effects</strong><small>Change the search or filters.</small><button onClick={()=>{p.onQuery('');p.onCategory('All');setCompatible(false)}}>Reset filters</button></div>}
   </div>

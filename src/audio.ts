@@ -1,8 +1,9 @@
+import {detectBeatHits,normalizeBeatOptions,type BeatHit,type BeatOptions} from './beatDetection';
 /* Flint audio engine: decoding, waveform peaks, beat detection, automation and mixdown. */
 
 export type AudioKeyframe = { frame: number; volume: number; pan?: number };
 
-export type BeatAnalysis = { peaks: number[]; beats: number[]; bpm: number; duration: number };
+export type BeatAnalysis = { peaks: number[]; beats: number[]; bpm: number; duration: number; hits: BeatHit[]; options: BeatOptions };
 
 export type MixLayer = {
   id: string;
@@ -130,9 +131,10 @@ export function detectBeats(buffer: AudioBuffer): { beats: number[]; bpm: number
   return { beats, bpm: Math.round(bpm * 10) / 10 };
 }
 
-export async function analyzeAudio(buffer: AudioBuffer): Promise<BeatAnalysis> {
-  const { beats, bpm } = detectBeats(buffer);
-  return { peaks: computePeaks(buffer), beats, bpm, duration: buffer.duration };
+export async function analyzeAudio(buffer: AudioBuffer,input?:Partial<BeatOptions>): Promise<BeatAnalysis> {
+  const options=normalizeBeatOptions(input);
+  const {hits,bpm}=detectBeatHits(buffer,options);
+  return {peaks:computePeaks(buffer),beats:hits.map(h=>h.time),hits,bpm,duration:buffer.duration,options};
 }
 
 /* ------------------------------------------------------------------ */

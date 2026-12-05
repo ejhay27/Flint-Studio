@@ -39,7 +39,7 @@ export default function Studio() {
     setError('');setReady(false);
     try{
       await migrateLegacy(normalizeProject);setDefaults(await getDefaults());await refresh();setReady(true);
-      try{const r=readRecovery(localStorage);if(r){const saved=(await listEntries()).find(e=>e.id===r.entry.id);if(!saved||r.entry.modifiedAt>saved.modifiedAt)setRecovery(r);else clearRecovery(localStorage,r.token)}}catch{}
+      try{const r=readRecovery(localStorage);if(r){const saved=(await listEntries()).find(e=>e.id===r.entry.id);if(!saved||r.entry.modifiedAt>=saved.modifiedAt&&JSON.stringify(saved.document,(k,v)=>k==='src'&&typeof v==='string'&&v.startsWith('blob:')?undefined:v)!==JSON.stringify(r.entry.document))setRecovery(r);else clearRecovery(localStorage,r.token)}}catch{}
       if(!initialized.current){
         initialized.current=true;
         const raw=new URLSearchParams(location.search).get('project');

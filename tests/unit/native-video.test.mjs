@@ -26,3 +26,19 @@ test('unsupported native configuration leaves a subsequent export available',asy
  fake(()=>({ok:false,error:'No compatible encoder'}));await assert.rejects(openNativeVideo(settings),/No compatible/);
  fake(()=>({ok:true}));const s=await openNativeVideo(settings);await s.dispose();
 });
+
+test('AAC PCM must finish with the exact sample count before video and mux finalization',async()=>{
+ const ops=[],received=[];fake(m=>{ops.push(m.op);if(m.op==='audioChunk')received.push(Buffer.from(m.data,'base64'));return {ok:true}});
+ const s=await openNativeVideo({...settings,audioSamples:4});
+ const frame={width:256,height:256,data:new Uint8Array(256*256*4)};
+ try{
+  await assert.rejects(s.frame(frame,0,()=>false),/Invalid/);
+  await s.audio(Uint8Array.from([1,2,3,4,5,6,7,8]),()=>false);
+  await assert.rejects(s.finishAudio(),/Incomplete/);
+  await assert.rejects(s.audio(new Uint8Array(12),()=>false),/Invalid PCM/);
+  await s.audio(Uint8Array.from([9,10,11,12,13,14,15,16]),()=>false);
+  await s.finishAudio();await s.frame(frame,0,()=>false);await s.finish();
+  assert.deepEqual(ops,['begin','audioChunk','audioChunk','audioFinish','chunk','chunk','frame','finish']);
+  assert.deepEqual([...Buffer.concat(received)],Array.from({length:16},(_,i)=>i+1));
+ }finally{await s.dispose()}
+});

@@ -91,6 +91,7 @@ export type LayerPass = {
 export type GroupPass = {
   id: string;
   objects: THREE.Object3D[];
+  children?: RenderItem[];
   effects?: EffectUniforms | null;
   opacity?: number;
   blend?: BlendMode;
@@ -421,6 +422,7 @@ export class FlintCompositor {
   private fxRT: Target | null = null;
   private tmpRT: Target | null = null;
   private lastResult: Target | null = null;
+  private nestedTargets: [Target,Target][] = [];
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
@@ -651,6 +653,7 @@ export class FlintCompositor {
     this.disposeTarget(this.matteRT);
     this.disposeTarget(this.fxRT);
     this.disposeTarget(this.tmpRT);
+    this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
     this.a = this.b = this.layerRT = this.matteRT = this.fxRT = this.tmpRT = null;
     this.lastResult = null;
     for (const m of this.effectMats.values()) m.dispose();
@@ -790,32 +793,30 @@ export class FlintCompositor {
       return false;
     }
 
-    const scale = Math.max(0.25, Math.min(1, opts.scale ?? 1));
-    this.ensureSize(opts.width, opts.height, scale,useDof);
+    const depthOf=(items:RenderItem[]):number=>items.reduce((d,i)=>Math.max(d,i.type==='group'&&i.children?.length?1+depthOf(i.children):0),0);
+    const depth=depthOf(opts.items);
+    const budget=64*1024*1024;
+    let scale=Math.max(0.25, Math.min(1,opts.scale??1));
+    const cappedScale=Math.min(scale,Math.min(this.maxTextureSize,4096)/Math.max(opts.width,opts.height));
+    if(depth>3){this.stats.shaderErrors.push('Isolated group nesting exceeds 3 levels.');return false}
+    if(depth&&Math.round(opts.width*cappedScale)*Math.round(opts.height*cappedScale)*8*depth>budget){
+      if(opts.offscreen){this.stats.shaderErrors.push('Nested group render exceeds 64 MiB accumulation budget. Export at a lower resolution.');return false}
+      scale=Math.min(scale,Math.sqrt(budget/(opts.width*opts.height*8*depth))*.99);
+    }
+    this.ensureSize(opts.width,opts.height,scale,useDof);
+    const tw=this.a!.w,th=this.a!.h;
+    if(this.nestedTargets.some(pair=>pair[0].w!==tw||pair[0].h!==th)){
+      this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
+    }
+    while(this.nestedTargets.length>depth)this.nestedTargets.pop()!.forEach(t=>this.disposeTarget(t));
+    while(this.nestedTargets.length<depth)this.nestedTargets.push([this.makeTarget(tw,th,false),this.makeTarget(tw,th,false)]);
+    this.stats.targets+=depth*2;this.stats.textureBytes+=tw*th*8*depth;
     const a = this.a!,
       b = this.b!,
       layerRT = this.layerRT!,
       matteRT = this.matteRT!,
       fxTarget = this.fxRT!,
       tmpTarget = this.tmpRT!;
-
-    // clear accumulation
-    this.renderer.setRenderTarget(a.rt);
-    if (opts.background) this.renderer.setClearColor(new THREE.Color(opts.background), 1);
-    else this.renderer.setClearColor(0x000000, 0);
-    this.renderer.clear(true, true, true);
-    this.renderer.setRenderTarget(null);
-    let acc = a;
-    let spare = b;
-
-    const byId = new Map<string, LayerPass>();
-    for (const item of opts.items) if (item.type === 'layer') byId.set(item.id, item);
-
-    const swap = () => {
-      const t = acc;
-      acc = spare;
-      spare = t;
-    };
 
     const applyEffects = (input: THREE.Texture, fx: EffectUniforms) => {
       let texture = input;
@@ -836,7 +837,15 @@ export class FlintCompositor {
       return texture;
     };
 
-    for (const item of opts.items) {
+    const renderItems=(items:RenderItem[],level:number,pair:[Target,Target],background:string|null):Target=>{
+      let [acc,spare]=pair;
+      this.renderer.setRenderTarget(acc.rt);
+      this.renderer.setClearColor(background?new THREE.Color(background):0x000000,background?1:0);
+      this.renderer.clear(true,true,true);this.renderer.setRenderTarget(null);
+      const byId=new Map<string,LayerPass>();
+      for(const item of items)if(item.type==='layer')byId.set(item.id,item);
+      const swap=()=>{const old=acc;acc=spare;spare=old;};
+    for (const item of items) {
       if (item.type === 'adjustment') {
         if (!stackReady(item.effects)) continue;
         const adjusted = applyEffects(acc.rt.texture, item.effects!);
@@ -867,9 +876,9 @@ export class FlintCompositor {
         }
       }
 
-      this.renderObjects(opts, item.objects, layerRT, 0);
-
-      let layerTex: THREE.Texture = layerRT.rt.texture;
+      const nested=item.type==='group'&&item.children?.length?renderItems(item.children,level+1,this.nestedTargets[level],null):null;
+      if(!nested)this.renderObjects(opts,item.objects,layerRT,0);
+      let layerTex:THREE.Texture=nested?nested.rt.texture:layerRT.rt.texture;
       const maskOrder: MaskOrder = item.maskOrder || 'after';
       const hasMask = !!item.mask;
 
@@ -877,7 +886,7 @@ export class FlintCompositor {
       // Clip here for mask-before, then effects can expand the clipped source.
       this.composite(layerTex, null, {
         mask: hasMask && maskOrder === 'before' && stackReady(itemEffects) ? item.mask! : null,
-        premultiplied: true,
+        premultiplied: !nested,
         opacity: 1,
         blend: 'normal',
         width: opts.width,
@@ -890,7 +899,7 @@ export class FlintCompositor {
         layerTex = applyEffects(layerTex, itemEffects!);
       }
 
-      if(useDof&&lens&&perspective&&layerRT.rt.depthTexture){
+      if(!nested&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
         const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget;
         const u=this.dofMat.uniforms;u.tInput.value=layerTex;u.tDepth.value=layerRT.rt.depthTexture;
         u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);
@@ -912,6 +921,10 @@ export class FlintCompositor {
       this.stats.layers++;
     }
 
+
+      return acc;
+    };
+    const acc=renderItems(opts.items,0,[a,b],opts.background);
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

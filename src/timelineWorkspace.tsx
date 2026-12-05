@@ -165,10 +165,18 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
                 <path d={wave(l.peaks)} transform={l.audioDuration?`translate(${-offset/Math.max(.001,l.duration/fps)*900} 0) scale(${l.audioDuration/Math.max(.001,l.duration/fps)} 1)`:undefined}/></svg>}
               {l.kind==='audio'&&(l.fadeIn||0)>0&&<i className="clip-fade fade-in" style={{width:l.fadeIn!*px}}/>}
               {l.kind==='audio'&&(l.fadeOut||0)>0&&<i className="clip-fade fade-out" style={{width:l.fadeOut!*px}}/>}
-              {l.kind==='audio'&&p.beatFrames.length>0&&(l.beats||[]).filter((_,i)=>i%Math.max(1,Math.ceil(5/Math.max(.5,60/Math.max(30,l.bpm||120)*fps*px)))===0).map((b,i)=>{
-                const frame=l.start+b*fps-(l.audioOffset||0);
-                return frame>=l.start&&frame<l.start+l.duration?<i key={i} className="clip-beat" style={{left:(frame-l.start)*px}}/>:null;
-              })}
+              {l.kind==='audio'&&p.beatFrames.length>0&&(()=>{
+                const hits=l.beatHits?.length?l.beatHits:(l.beats||[]).map(time=>({time,kind:'legacy' as const}));
+                const markers:{frame:number;kind:string}[]=[];
+                for(const hit of hits){
+                  const frame=Math.round(l.start+hit.time*fps-(l.audioOffset||0));
+                  if(frame<l.start||frame>=l.start+l.duration)continue;
+                  const previous=markers[markers.length-1];
+                  if(previous&&(frame-previous.frame)*px<3){if(previous.kind!==hit.kind)previous.kind='both';continue}
+                  markers.push({frame,kind:hit.kind});
+                }
+                return markers.map(m=><i key={m.frame} className="clip-beat" data-beat-kind={m.kind} title={m.kind==='impact'?'Non-bass impact':m.kind==='bass'?'Bass hit':m.kind==='both'?'Bass + impact':'Beat'} style={{left:(m.frame-l.start)*px}}/>);
+              })()}
               <span className="clip-name" title={l.name}>{l.locked&&<Lock size={11}/>} {l.kind==='audio'&&<AudioLines size={12} aria-hidden="true"/>}<span className="clip-name-text">{l.name}</span></span>
               {(project.transitions||[]).filter(t=>t.to===l.id).map(t=><button key={t.uid} data-transition-id={t.uid} className="transition-indicator"
                 title="Drag to resize, click to edit" onPointerDown={e=>{if(e.pointerType==='touch')return;e.stopPropagation();

@@ -704,6 +704,22 @@ export function bakeMaskKey(mask: Mask, frame: number): Mask {
   return { ...mask, keys: keys.sort((a, b) => a.frame - b.frame) };
 }
 
+/** Commit an edited path at the current frame without rebaking stale interpolation. */
+export function editMaskPath(mask: Mask, frame: number, points: MaskPoint[], autoKey: boolean): Mask {
+  const edited = points.map(p => ({ ...p }));
+  if (!autoKey || !mask.keys.length) return { ...mask, points: edited };
+  const previous = mask.keys.find(k => k.frame === frame);
+  const closed = maskPathAt(mask, frame).closed;
+  const key: MaskPathKey = { ...previous, frame, points: edited, closed };
+  return { ...mask, keys: [...mask.keys.filter(k => k.frame !== frame), key].sort((a,b) => a.frame-b.frame) };
+}
+
+/** Convert a screen-sized control radius into unscaled mask coordinates. */
+export function maskScreenRadius(pixels: number, cssWidth: number, compositionWidth: number, maskScale: number): number {
+  const ratio = Math.max(.0001, cssWidth / Math.max(1, compositionWidth) * Math.abs(maskScale || 1));
+  return pixels / ratio;
+}
+
 export function cloneMask(mask: Mask): Mask {
   return {
     ...mask,

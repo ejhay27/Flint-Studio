@@ -17,6 +17,7 @@ import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import androidx.webkit.WebMessageCompat;
 import org.json.JSONObject;
 import java.io.*;
 import java.util.*;
@@ -114,14 +115,21 @@ public final class MainActivity extends Activity {
         videoBridge=new NativeVideoBridge(this);sourceBridge=new NativeSourceBridge(this);
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
             WebViewCompat.addWebMessageListener(web,"FlintSource",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
-                if(mainFrame&&isLocal(origin)&&!destroyed)sourceBridge.message(message.getData(),reply,save!=null||videoBridge.active());
+                if(mainFrame&&isLocal(origin)&&!destroyed&&message.getType()==WebMessageCompat.TYPE_STRING)sourceBridge.message(message.getData(),reply,save!=null||videoBridge.active());
             });
             WebViewCompat.addWebMessageListener(web,"FlintVideo",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
-                if(mainFrame&&isLocal(origin)&&!destroyed){if(save!=null||sourceBridge.active()){try{MainActivity.reply(reply,new JSONObject(message.getData()).optString("id"),false,"Another native operation active");}catch(Exception ignored){}}else videoBridge.message(message.getData(),reply);}
+                if(!mainFrame||!isLocal(origin)||destroyed)return;
+                boolean blocked=save!=null||sourceBridge.active();
+                if(message.getType()==WebMessageCompat.TYPE_ARRAY_BUFFER){
+                    if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER))videoBridge.binary(message.getArrayBuffer(),reply,blocked);
+                    return;
+                }
+                if(blocked){try{MainActivity.reply(reply,new JSONObject(message.getData()).optString("id"),false,"Another native operation active");}catch(Exception ignored){}}
+                else videoBridge.message(message.getData(),reply);
             });
             WebViewCompat.addWebMessageListener(web,"FlintFiles",Collections.singleton(ORIGIN),
                 (view,message,origin,mainFrame,reply)->{
-                    if(!mainFrame||!isLocal(origin)||destroyed)return;
+                    if(!mainFrame||!isLocal(origin)||destroyed||message.getType()!=WebMessageCompat.TYPE_STRING)return;
                     handleMessage(message.getData(),reply);
                 });
         } else {

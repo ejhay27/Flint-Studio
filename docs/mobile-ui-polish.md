@@ -64,3 +64,26 @@ are rejected; requested durations above the overlap are clamped. Existing
 transition presets and controls are retained. New helper and phone workflow
 tests are committed, not yet verified. Latest APK and physical device testing
 remain blockers, including the reported import crash.
+
+## Typography and canvas mask editing
+
+Typography controls now have labeled text entry, typeface, style/alignment,
+appearance and spacing groups. Browse opens the font browser rather than
+only changing its tab. Text background can be cleared to transparent.
+The size control is bounded to 1–2048 pixels. Existing advanced text
+geometry, extrusion and animation controls remain available.
+
+Mask selection no longer implicitly enters point editing. The explicit
+Edit points on canvas action enables overlays, pauses playback and closes
+the phone inspector. Done returns to the mask section. Preview zoom is
+preserved when entering and leaving point editing. Hit radius is 22 CSS
+pixels for touch (10 for mouse), accounting for mask and preview scale;
+visible controls also scale consistently. The initial finger offset is
+retained during dragging. Locked or disabled masks cannot be dragged;
+locked layers cannot add, remove or edit masks. An existing animated path
+editing bug is fixed by writing edited points directly into the current
+key rather than rebaking previous interpolation. Canvas gestures coalesce
+preview state updates per display frame and cancel on background/blur.
+New unit and mobile regression tests are committed, not yet run in CI.
+The latest APK, import crash reproduction and actual device performance
+remain unverified.

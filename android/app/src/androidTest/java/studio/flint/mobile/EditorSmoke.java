@@ -67,6 +67,15 @@ final class EditorSmoke {
                 waitFor(a,"document.querySelectorAll('.clip-block').length===1","text layer created");
                 eval(a,"(function(){var b=document.querySelector('[aria-label=\"Close inspector\"]');if(b)b.click();})()");
             }
+            // Real image decode and import through the bundled editor's file input.
+            // A generated local PNG avoids needing gallery permissions or user data.
+            eval(a,"(function(){var c=document.createElement('canvas');c.width=64;c.height=64;var g=c.getContext('2d');g.fillStyle='#df4828';g.fillRect(0,0,64,64);c.toBlob(function(blob){var input=document.querySelector('input[type=file][multiple]');var dt=new DataTransfer();dt.items.add(new File([blob],'alpha-image.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));},'image/png');})()");
+            int layerCount="phone".equals(expectedLayout)?2:1;
+            waitFor(a,"document.querySelectorAll('.clip-block').length==="+layerCount,"local PNG imported");
+            waitFor(a,"!!Array.from(document.querySelectorAll('.track-title')).find(e=>e.textContent==='alpha-image.png')","image layer visible in timeline");
+            eval(a,"(function(){var input=document.querySelector('input[type=file][multiple]');var dt=new DataTransfer();dt.items.add(new File(['not an image'],'broken.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+            waitFor(a,"document.body.textContent.includes('Could not import broken.png')","corrupt image rejected");
+            if(!"true".equals(eval(a,"document.querySelectorAll('.clip-block').length==="+layerCount)))throw new AssertionError("Invalid image became a layer");
             waitFor(a,"!!document.querySelector('[aria-label=\"Back to projects\"]:not(:disabled)')","home action ready");
             eval(a,"document.querySelector('[aria-label=\"Back to projects\"]').click()");
             String exists="!!Array.from(document.querySelectorAll('.library-open')).find(b=>b.getAttribute('aria-label')==='Open "+name+"')";
@@ -76,7 +85,7 @@ final class EditorSmoke {
             waitFor(a,exists,"project retained across Activity restart");
             eval(a,"Array.from(document.querySelectorAll('.library-open')).find(b=>b.getAttribute('aria-label')==='Open "+name+"').click()");
             waitFor(a,"!!document.querySelector('.app[data-layout=\""+expectedLayout+"\"] .timeline-scroll')","saved editor reopened");
-            if("phone".equals(expectedLayout))waitFor(a,"document.querySelectorAll('.clip-block').length===1","edited text layer retained");
+            waitFor(a,"document.querySelectorAll('.clip-block').length==="+layerCount,"imported and edited layers retained");
             String widthCheck="document.documentElement.scrollWidth<=window.innerWidth+1";
             if(!"true".equals(eval(a,widthCheck)))throw new AssertionError("Editor overflows viewport");
         }finally{if(a!=null)close(a);}

@@ -1,3 +1,4 @@
+import {CHANNELS,MATTE_TYPES,EXTRA_BLENDS,extraBlend,type ChannelMatte,type Displacement} from './advancedCompositing';
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
@@ -27,7 +28,7 @@ export type BlendMode =
   | 'darken'
   | 'lighten'
   | 'difference'
-  | 'add';
+  | 'add' | typeof EXTRA_BLENDS[number];
 
 export const BLEND_MODES: BlendMode[] = [
   'normal',
@@ -38,16 +39,11 @@ export const BLEND_MODES: BlendMode[] = [
   'lighten',
   'difference',
   'add',
+  ...EXTRA_BLENDS,
 ];
 
-export type MatteKind = 'alpha' | 'alpha-inverted' | 'luminance' | 'luminance-inverted';
-
-const MATTE_CODES: Record<MatteKind, number> = {
-  alpha: 0,
-  'alpha-inverted': 1,
-  luminance: 2,
-  'luminance-inverted': 3,
-};
+export type MatteKind=ChannelMatte;
+const MATTE_CODES=Object.fromEntries(MATTE_TYPES.map((k,i)=>[k,i])) as Record<MatteKind,number>;
 
 export type MaskRef = { texture: THREE.Texture; invert?: boolean };
 
@@ -83,6 +79,8 @@ export type LayerPass = {
   maskOrder?: MaskOrder;
   /** Object transforms sampled at individual shutter times. */
   motionSamples?: {apply:()=>void;restore:()=>void}[];
+  displacement?:Displacement;
+  sourceOnly?:boolean;
 };
 
 /**
@@ -259,7 +257,7 @@ export function blendPixel(
         b[i] = Math.min(1, d + s);
         break;
       default:
-        b[i] = s;
+        b[i] = extraBlend(d,s,mode);
     }
   }
   const as = clamp01(src[3]),
@@ -297,6 +295,14 @@ vec4 flintBlend(vec4 d, vec4 s, int mode){
   else if(mode==5) b = max(d.rgb, s.rgb);
   else if(mode==6) b = abs(d.rgb - s.rgb);
   else if(mode==7) b = min(d.rgb + s.rgb, vec3(1.0));
+  else if(mode==8) b=mix(2.*d.rgb*s.rgb,1.-2.*(1.-d.rgb)*(1.-s.rgb),step(.5,s.rgb));
+  else if(mode==9){vec3 dd=clamp(d.rgb,0.,1.);vec3 g=mix(((16.*dd-12.)*dd+4.)*dd,sqrt(dd),step(.25,dd));b=mix(dd-(1.-2.*s.rgb)*dd*(1.-dd),dd+(2.*s.rgb-1.)*(g-dd),step(.5,s.rgb));}
+  else if(mode==10)b=mix(min(vec3(1.),d.rgb/max(vec3(.00001),1.-s.rgb)),vec3(0.),step(d.rgb,vec3(0.)));
+  else if(mode==11)b=mix(1.-min(vec3(1.),(1.-d.rgb)/max(vec3(.00001),s.rgb)),vec3(1.),step(vec3(1.),d.rgb));
+  else if(mode==12)b=d.rgb+s.rgb-2.*d.rgb*s.rgb;
+  else if(mode==13)b=max(vec3(0.),d.rgb-s.rgb);
+  else if(mode==14)b=mix(min(vec3(1.),d.rgb/max(vec3(.00001),s.rgb)),vec3(1.),step(s.rgb,vec3(0.)));
+  else if(mode==15)b=max(vec3(0.),d.rgb+s.rgb-1.);
   float as = clamp(s.a, 0.0, 1.0);
   float ad = clamp(d.a, 0.0, 1.0);
   float ao = as + ad * (1.0 - as);
@@ -341,9 +347,9 @@ void main(){
   }
   if(uHasMatte==1){
     vec4 mc = texture2D(tMatte, vUv);
-    float lv = dot(mc.rgb, vec3(0.299, 0.587, 0.114));
-    float v = (uMatteType==0 || uMatteType==1) ? mc.a : lv;
-    m *= (uMatteType==0 || uMatteType==2) ? v : (1.0 - v);
+    float lv = dot(mc.rgb, vec3(.2126,.7152,.0722));
+    float v = uMatteType<2 ? mc.a : uMatteType<4 ? lv : uMatteType<6 ? mc.r : uMatteType<8 ? mc.g : mc.b;
+    m *= mod(float(uMatteType),2.)<.5 ? v : (1.-v);
   }
   float coverage = clamp(m, 0.0, 1.0) * uOpacity;
   if(uAdjustment==1 && uUseDst==1 && uBlend==0){
@@ -437,6 +443,7 @@ export class FlintCompositor {
   private blitMat: THREE.ShaderMaterial;
   private dofMat:THREE.ShaderMaterial;
   private lensMat:THREE.ShaderMaterial;
+  private displacementMat:THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
   private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
@@ -514,6 +521,9 @@ export class FlintCompositor {
     const geo = new THREE.PlaneGeometry(2, 2);
     this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)},uAperture:{value:new THREE.Vector2(12,1)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.lensMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uDistortion:{value:0},uAspect:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tInput; uniform float uDistortion; uniform float uAspect; void main(){vec2 p=(vUv-.5)*2.; p.x*=uAspect; float r=dot(p,p)/max(1.,uAspect*uAspect); p*=1.+uDistortion*r; p.x/=uAspect; vec2 uv=p*.5+.5; if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))gl_FragColor=vec4(0.);else gl_FragColor=texture2D(tInput,uv);}',depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.displacementMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tMap:{value:null},uAmount:{value:new THREE.Vector2()},uChannels:{value:new THREE.Vector2()},uEdge:{value:0}},vertexShader:QUAD_VERT,fragmentShader:`varying vec2 vUv;uniform sampler2D tInput;uniform sampler2D tMap;uniform vec2 uAmount;uniform vec2 uChannels;uniform int uEdge;
+float channel(vec4 c,float k){vec3 rgb=c.a>.00001?c.rgb/c.a:vec3(.5);float v=k<.5?dot(rgb,vec3(.2126,.7152,.0722)):k<1.5?rgb.r:k<2.5?rgb.g:k<3.5?rgb.b:c.a;return k>3.5?v:mix(.5,v,c.a);}
+void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),channel(m,uChannels.y))-.5)*2.*uAmount;if(uEdge==2)p=fract(p);if(uEdge==0&&(any(lessThan(p,vec2(0.)))||any(greaterThan(p,vec2(1.)))){gl_FragColor=vec4(0.);return;}gl_FragColor=texture2D(tInput,clamp(p,vec2(0.),vec2(1.)));}`,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.quad = new THREE.Mesh(geo, this.blitMat);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
@@ -671,7 +681,7 @@ export class FlintCompositor {
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
     this.compMat.dispose();
-    this.blitMat.dispose();this.dofMat.dispose();this.lensMat.dispose();
+    this.blitMat.dispose();this.dofMat.dispose();this.lensMat.dispose();this.displacementMat.dispose();
     this.quad.geometry.dispose();
     this.stats.targets = 0;
     this.stats.textureBytes = 0;
@@ -687,7 +697,7 @@ export class FlintCompositor {
         i.type === 'adjustment' ||
         i.type === 'group' ||
         i.mask ||
-        (i.type === 'layer' && (i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
+        (i.type === 'layer' && (i.sourceOnly || i.displacement?.enabled || i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
     );
   }
 
@@ -888,18 +898,12 @@ export class FlintCompositor {
         continue;
       }
 
+      if(item.type==='layer'&&item.sourceOnly)continue;
       if (item.type === 'group') this.stats.groups++;
       const itemMatte = item.type === 'layer' ? item.matte : null;
       const itemPin = item.type === 'layer' ? item.pin : null;
       const itemEffects = item.effects;
       let matteTex: THREE.Texture | null = null;
-      if (itemMatte) {
-        const src = byId.get(itemMatte.sourceId);
-        if (src && src.objects.length) {
-          this.renderObjects(opts, src.objects, matteRT, 0);
-          matteTex = matteRT.rt.texture;
-        }
-      }
 
       const nested=item.type==='group'&&item.children?.length?renderItems(item.children,level+1,this.nestedTargets[level],null):null;
       const blurred=!nested&&item.type==='layer'?this.renderMotionSamples(opts,item,layerRT):undefined;
@@ -931,6 +935,11 @@ export class FlintCompositor {
         u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);u.uAperture.value.set(opts.dof?.blades??12,opts.dof?.anamorphic??1);
         this.drawQuad(this.dofMat,out);layerTex=out.rt.texture;
       }
+      const displacement=item.type==='layer'?item.displacement:undefined;
+      if(displacement?.enabled&&displacement.sourceId!==item.id){const source=byId.get(displacement.sourceId);
+        if(source?.objects.length){this.renderObjects({...opts,always:[]},source.objects,matteRT,0);const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget,u=this.displacementMat.uniforms;u.tInput.value=layerTex;u.tMap.value=matteRT.rt.texture;u.uAmount.value.set(displacement.x/opts.width,-displacement.y/opts.height);u.uChannels.value.set(CHANNELS.indexOf(displacement.channelX),CHANNELS.indexOf(displacement.channelY));u.uEdge.value=displacement.edge==='repeat'?2:displacement.edge==='clamp'?1:0;this.drawQuad(this.displacementMat,out);layerTex=out.rt.texture}
+      }
+      if(itemMatte){const src=byId.get(itemMatte.sourceId);this.renderObjects({...opts,always:[]},src?.objects||[],matteRT,0);matteTex=matteRT.rt.texture}
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
       const blend = item.blend || 'normal';
       this.composite(layerTex, acc.rt.texture, {

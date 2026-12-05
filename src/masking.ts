@@ -1,3 +1,4 @@
+import {matteCoverage,type ChannelMatte} from './advancedCompositing';
 import {evaluatedMask,maskCompositeOperation,type MaskPropertyKey,type MaskTrackKey} from './maskProperties';
 /* Flint Studio — Phase 6 masking engine.
  * All mask maths here operate on real pixels: paths are rasterised to alpha
@@ -60,7 +61,7 @@ export type CornerPin = {
   keys?: { frame: number; tl: { x: number; y: number }; tr: { x: number; y: number }; br: { x: number; y: number }; bl: { x: number; y: number } }[];
 };
 
-export type MatteType = 'alpha' | 'alpha-inverted' | 'luminance' | 'luminance-inverted';
+export type MatteType = ChannelMatte;
 export type TrackMatte = { sourceId: string; type: MatteType };
 
 let uid = 0;
@@ -489,35 +490,9 @@ export function buildMatteCanvas(source: HTMLCanvasElement, type: MatteType): HT
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(source, 0, 0);
-  const lum = type === 'luminance' || type === 'luminance-inverted';
-  if (lum) {
-    const img = ctx.getImageData(0, 0, w, h);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (!d[i + 3]) continue;
-      const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-      d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
-      d[i + 3] = Math.round(d[i + 3] * l);
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  if (type === 'alpha-inverted' || type === 'luminance-inverted') {
-    const inv = scratchCanvas(w, h);
-    const ictx = inv.getContext('2d');
-    if (ictx) {
-      ictx.setTransform(1, 0, 0, 1, 0, 0);
-      ictx.clearRect(0, 0, w, h);
-      ictx.fillStyle = '#fff';
-      ictx.fillRect(0, 0, w, h);
-      ictx.globalCompositeOperation = 'destination-out';
-      ictx.drawImage(out, 0, 0);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = 'copy';
-      ctx.drawImage(inv, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-      releaseCanvas(inv);
-    }
-  }
+  const img=ctx.getImageData(0,0,w,h),d=img.data;
+  for(let i=0;i<d.length;i+=4){const v=matteCoverage([d[i]/255,d[i+1]/255,d[i+2]/255,d[i+3]/255],type);d[i]=d[i+1]=d[i+2]=255;d[i+3]=Math.round(v*255)}
+  ctx.putImageData(img,0,0);
   return out;
 }
 

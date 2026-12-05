@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SaveSession save;
+    private NativeVideoBridge videoBridge;
     private boolean destroyed;
     private static final class SaveSession {
         final long size;
@@ -109,7 +110,11 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        videoBridge=new NativeVideoBridge(this);
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"FlintVideo",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
+                if(mainFrame&&isLocal(origin)&&!destroyed){if(save!=null)reply(reply,"",false,"Document save active");else videoBridge.message(message.getData(),reply);}
+            });
             WebViewCompat.addWebMessageListener(web,"FlintFiles",Collections.singleton(ORIGIN),
                 (view,message,origin,mainFrame,reply)->{
                     if(!mainFrame||!isLocal(origin)||destroyed)return;
@@ -139,7 +144,7 @@ public final class MainActivity extends Activity {
             if(id.length()>64)throw new IOException("Invalid request");
             String op=msg.getString("op");
             if("begin".equals(op)){
-                if(save!=null)throw new IOException("Another save is active");
+                if(save!=null||videoBridge.active())throw new IOException("Another save is active");
                 long size=msg.getLong("size");
                 if(size<0||size>MAX_SAVE)throw new IOException("File exceeds 2 GiB save limit");
                 String name=msg.getString("name").replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_");
@@ -187,6 +192,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==NativeVideoBridge.PICK_OUTPUT){videoBridge.onResult(result,data);return;}
         if(request==PICK_FILES){
             ValueCallback<Uri[]> cb=chooser;chooser=null;
             if(cb==null)return;
@@ -211,7 +217,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onBackPressed(){
-        if(save!=null){Toast.makeText(this,"Finish or cancel the current save first.",Toast.LENGTH_SHORT).show();return;}
+        if(save!=null||videoBridge.active()){Toast.makeText(this,"Finish or cancel the current save first.",Toast.LENGTH_SHORT).show();return;}
         web.evaluateJavascript("(function(){var e=document.querySelector('[aria-label=\"Close inspector\"], [aria-label=\"Close browser\"]');if(e&&e.getClientRects().length){e.click();return true;}return false;})()",value->{
             if(!"true".equals(value))new AlertDialog.Builder(this).setMessage("Exit Flint Studio? Your most recent local autosave is retained.").setNegativeButton("Cancel",null).setPositiveButton("Exit",(d,w)->finish()).show();
         });
@@ -220,6 +226,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
     @Override protected void onDestroy(){
         destroyed=true;
+        if(videoBridge!=null)videoBridge.close();
         if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}
         if(save!=null)closeAsync(save);
         io.shutdown();

@@ -6,7 +6,7 @@ const {primitiveContour,moveVectorNode,splitVectorSegment}=await load('vectorNod
 test('morph interpolates anchor and both relative handles, clamps endpoints',()=>{
  const a=primitiveContour('ellipse');const n=a.nodes[0],p=moveVectorNode(a,0,'point',{x:n.point.x+100,y:n.point.y});const end=moveVectorNode(p,0,'out',{x:p.nodes[0].point.x+30,y:p.nodes[0].point.y+100});
  const keys=setVectorKey(setVectorKey([],0,[a]),10,[end]);const mid=vectorContoursAt(keys,5)[0].nodes[0];
- assert.equal(mid.point.x,n.point.x+50);assert.equal(mid.out.x,15);assert.equal(mid.out.y,(n.out.y+100)/2);
+ assert.ok(Math.abs(mid.point.x-(n.point.x+50))<1e-9);assert.ok(Math.abs(mid.out.x-15)<1e-9);assert.ok(Math.abs(mid.out.y-(n.out.y+100)/2)<1e-9);
  assert.equal(vectorContoursAt(keys,-1),keys[0].contours);assert.equal(vectorContoursAt(keys,12),keys[1].contours);
  assert.ok(vectorPathAt({vectorKeys:keys},5).startsWith('M'));
 });

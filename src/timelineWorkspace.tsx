@@ -29,6 +29,8 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
   const {project,selected,selectedIds,zoom,actions}=p,{fps}=project,px=4*zoom,total=Math.round(project.duration*fps);
   const scroll=useRef<HTMLDivElement>(null),sidebar=useRef<HTMLDivElement>(null);
   const [view,setView]=useState({x:0,y:0,w:1000,h:260});
+  const viewRaf=useRef(0);
+  const measureView=(el:HTMLDivElement)=>{const next={x:el.scrollLeft,y:el.scrollTop,w:el.clientWidth,h:el.clientHeight};setView(old=>old.x===next.x&&old.y===next.y&&old.w===next.w&&old.h===next.h?old:next)};
   const [context,setContext]=useState<string|null>(null);
   const renders=useRef(0);renders.current++;
   const row=p.phone?52:48,ruler=28,overscan=3;
@@ -52,8 +54,8 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
     select:id=>actions.select(id,p.multi),seek:actions.seek,snap,inspect:actions.inspect,edit,transition:actions.transition});
   useLayoutEffect(()=>{
     const el=scroll.current;if(!el)return;
-    const measure=()=>setView({x:el.scrollLeft,y:el.scrollTop,w:el.clientWidth,h:el.clientHeight});
-    measure();const observer=new ResizeObserver(measure);observer.observe(el);return()=>observer.disconnect();
+    const measure=()=>measureView(el);
+    measure();const observer=new ResizeObserver(measure);observer.observe(el);return()=>{observer.disconnect();cancelAnimationFrame(viewRaf.current);viewRaf.current=0};
   },[]);
   useEffect(()=>{
     const el=scroll.current;if(!el)return;
@@ -133,7 +135,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
       <div style={{height:Math.max(0,project.layers.length-end)*row}}/>
     </div>
     <div className="timeline-scroll" ref={scroll} {...touch}
-      onScroll={e=>{const el=e.currentTarget;if(sidebar.current)sidebar.current.scrollTop=el.scrollTop;setView({x:el.scrollLeft,y:el.scrollTop,w:el.clientWidth,h:el.clientHeight})}}
+      onScroll={e=>{const el=e.currentTarget;if(sidebar.current)sidebar.current.scrollTop=el.scrollTop;if(!viewRaf.current)viewRaf.current=requestAnimationFrame(()=>{viewRaf.current=0;if(el.isConnected)measureView(el)})}}
       onPointerDown={e=>{if(e.pointerType==='touch'||(e.target as HTMLElement).closest('.clip-block,button'))return;
         actions.seek(snap(Math.round((e.clientX-e.currentTarget.getBoundingClientRect().left+e.currentTarget.scrollLeft)/px)))}}
       onKeyDown={e=>{if(e.key==='Escape'){cancel();setContext(null)}}}>

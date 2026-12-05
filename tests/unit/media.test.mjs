@@ -175,3 +175,14 @@ test('awaitMediaForFrame honours fractional composition frames and trimming', as
     assert.equal(out.resolved[0].exact, true);
   }
 });
+
+test('freeze frame reuse requires a previously completed seek', async()=>{
+ const video=new FakeVideo();let time=0,seeks=0;
+ Object.defineProperty(video,'currentTime',{get:()=>time,set:x=>{seeks++;setTimeout(()=>{time=x;video.listeners.seeked?.forEach(fn=>fn())},1)}});
+ const provider=new M.VideoFrameProvider(video,500);
+ assert.equal((await provider.frameAt(0)).exact,true);
+ assert.equal(seeks,1);
+ assert.equal((await provider.frameAt(0)).exact,true);
+ assert.equal(seeks,1);
+ provider.dispose();
+});

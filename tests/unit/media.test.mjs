@@ -186,3 +186,34 @@ test('freeze frame reuse requires a previously completed seek', async()=>{
  assert.equal(seeks,1);
  provider.dispose();
 });
+
+test('decoder timeout rejects queued requests and ignores subsequent late seek events',async()=>{
+ const video=new FakeVideo();let assigned=0,seeks=0;
+ Object.defineProperty(video,'currentTime',{get:()=>assigned,set:v=>{assigned=v;seeks++}});
+ const provider=new M.VideoFrameProvider(video,30);
+ const one=provider.frameAt(1),two=provider.frameAt(2);
+ const results=await Promise.allSettled([one,two]);
+ assert.ok(results.every(r=>r.status==='rejected'&&/Timed out/.test(r.reason.message)));
+ assert.equal(seeks,1);
+ video.listeners.seeked?.forEach(fn=>fn());
+ await assert.rejects(provider.frameAt(3),/disposed/);
+ assert.equal(seeks,1);
+});
+test('already decoded paused browser frame does not require a redundant seek',async()=>{
+ const video=new FakeVideo();video.paused=true;video.seeking=false;let time=0,seeks=0;
+ Object.defineProperty(video,'currentTime',{get:()=>time,set:v=>{time=v;seeks++}});
+ const provider=new M.VideoFrameProvider(video,100);
+ assert.equal((await provider.frameAt(0)).exact,true);
+ assert.equal(seeks,0);
+ await assert.rejects(provider.frameAt(NaN),/Invalid source time/);
+ provider.dispose();
+});
+test('seeked event while native seek is still pending cannot resolve the request',async()=>{
+ const video=new FakeVideo();let time=0;
+ Object.defineProperty(video,'currentTime',{get:()=>time,set:v=>{time=v;video.seeking=true}});
+ const provider=new M.VideoFrameProvider(video,200);
+ let done=false;const p=provider.frameAt(1).then(r=>{done=true;return r});
+ video.listeners.seeked?.forEach(fn=>fn());await Promise.resolve();assert.equal(done,false);
+ video.seeking=false;video.listeners.seeked?.forEach(fn=>fn());assert.equal((await p).exact,true);
+ provider.dispose();
+});

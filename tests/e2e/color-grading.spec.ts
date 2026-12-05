@@ -55,3 +55,39 @@ test('grading controls alter real rendered pixels, preserve alpha and support ne
   for(const p of row.controls)expect(p.delta,row.id+'/'+p.key+' changes pixels').toBeGreaterThan(.1);
  }
 });
+
+test('Color Matte keys shadowed screens independently of Chroma Key while preserving neutral and foreground alpha',async({page})=>{
+ await page.route('**/keying-harness',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><body></body></html>'}));
+ await page.goto('/keying-harness');await page.addScriptTag({content:harness});
+ const result=await page.evaluate(()=>{
+  const {THREE:T,FlintCompositor,createEffect,effectVector}=(window as any).GradeTest;
+  const renderer=new T.WebGLRenderer({alpha:true});renderer.setSize(80,16);
+  const comp=new FlintCompositor(renderer),scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=5;
+  // Bright screen, shadowed screen, blue foreground, neutral foreground,
+  // transparent pixel. All colors except the last begin at half alpha.
+  const swatches=[[0,255,0,128],[0,128,0,128],[35,75,210,128],[128,128,128,128],[0,255,0,0]];
+  const bytes=new Uint8Array(80*16*4);
+  for(let y=0;y<16;y++)for(let x=0;x<80;x++)bytes.set(swatches[Math.floor(x/16)],(y*80+x)*4);
+  const tex=new T.DataTexture(bytes,80,16);tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;
+  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:tex,transparent:true}));scene.add(mesh);
+  const render=(id:string,shader:number,params:Record<string,number|string>={},color=[0,1,0])=>{
+   const fx=createEffect(id);Object.assign(fx.params,params);
+   const effects={count:1,key:JSON.stringify(fx),types:[shader,...Array(15).fill(0)],params:Array.from({length:16},(_,i)=>new T.Vector4(...(i? [0,0,0,0]:effectVector(fx,0)))),colors:Array.from({length:16},()=>new T.Vector3(...color))};
+   comp.render({scene,camera,width:80,height:16,background:null,offscreen:true,items:[{type:'layer',id:'art',objects:[mesh],effects}]});
+   const p=comp.readPixels().data;return swatches.map((_,i)=>Array.from(p.slice((8*80+i*16+8)*4,(8*80+i*16+8)*4+4)) as number[]);
+  };
+  const matte=render('color-matte',66),chroma=render('chroma-key',9),strictLuma=render('color-matte',66,{luma:1});
+  const neutral=render('color-matte',66,{keyColor:'#808080',tolerance:.08,softness:.05},[128/255,128/255,128/255]);
+  comp.dispose();mesh.geometry.dispose();mesh.material.dispose();tex.dispose();renderer.dispose();
+  return {matte,chroma,strictLuma,neutral};
+ });
+ expect(result.matte[0][3]).toBeLessThanOrEqual(1);
+ expect(result.matte[1][3]).toBeLessThanOrEqual(5);
+ expect(result.chroma[1][3]).toBeGreaterThan(100);
+ expect(result.strictLuma[1][3]).toBeGreaterThan(100);
+ expect(result.matte[2][3]).toBeCloseTo(128,0);
+ expect(result.matte[3][3]).toBeCloseTo(128,0);
+ expect(result.matte[4][3]).toBe(0);
+ expect(result.neutral[3][3]).toBeLessThanOrEqual(1);
+ expect(result.neutral[2][3]).toBeGreaterThan(100);
+});

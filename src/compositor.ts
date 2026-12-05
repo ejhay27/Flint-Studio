@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
+import {normalizeDof,type DepthOfField} from './cinematic';
 
 /**
  * Flint GPU compositor.
@@ -120,6 +121,8 @@ export type RenderOptions = {
   offscreen?: boolean;
   /** Composition buffer scale (1 = full resolution). */
   scale?: number;
+  /** Optional camera lens blur; depth is sampled from each spatial pass. */
+  dof?: DepthOfField;
   /** Editor helpers (null/camera axes) that stay visible in every pass. */
   always?: THREE.Object3D[];
 };
@@ -372,6 +375,36 @@ void main(){
 }
 `;
 
+const DOF_FRAG=`
+varying vec2 vUv;
+uniform sampler2D tInput;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec4 uLens;
+uniform vec2 uClip;
+float viewDepth(vec2 uv){
+ float z=texture2D(tDepth,uv).r;
+ return uClip.x*uClip.y/max(.00001,uClip.y-(uClip.y-uClip.x)*z);
+}
+float coc(vec2 uv){return clamp(abs(viewDepth(uv)-uLens.x)/uLens.y,0.0,1.0)*uLens.z;}
+void main(){
+ vec4 center=texture2D(tInput,vUv);
+ float radius=center.a>.02?coc(vUv):uLens.z;
+ if(radius<.35){gl_FragColor=center;return;}
+ vec4 sum=vec4(center.rgb*center.a,center.a);
+ for(int i=0;i<16;i++){
+  float fi=float(i);
+  float angle=fi*2.39996323;
+  float dist=sqrt((fi+.5)/16.0)*radius;
+  vec2 uv=clamp(vUv+vec2(cos(angle),sin(angle))*dist*uTexel,vec2(0.0),vec2(1.0));
+  vec4 q=texture2D(tInput,uv);
+  float allowed=smoothstep(dist-.75,dist+.75,coc(uv));
+  sum+=vec4(q.rgb*q.a,q.a)*allowed;
+ }
+ sum/=17.0;
+ gl_FragColor=vec4(sum.rgb/max(.00001,sum.a),sum.a);
+}
+`;
 /* ------------------------------------------------------------- resources */
 
 type Target = { rt: THREE.WebGLRenderTarget; w: number; h: number };
@@ -392,6 +425,7 @@ export class FlintCompositor {
   private quad: THREE.Mesh;
   private compMat: THREE.ShaderMaterial;
   private blitMat: THREE.ShaderMaterial;
+  private dofMat:THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
   private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
@@ -466,6 +500,7 @@ export class FlintCompositor {
       blending: THREE.NoBlending,
     });
     const geo = new THREE.PlaneGeometry(2, 2);
+    this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.quad = new THREE.Mesh(geo, this.blitMat);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
@@ -478,7 +513,7 @@ export class FlintCompositor {
     return `WebGL${caps?.isWebGL2 ? '2' : '1'}`;
   }
 
-  private makeTarget(w: number, h: number, depth: boolean): Target {
+  private makeTarget(w: number, h: number, depth: boolean, sampleDepth=false): Target {
     const type = this.linear ? THREE.UnsignedByteType : THREE.UnsignedByteType;
     const rt = new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
@@ -489,16 +524,17 @@ export class FlintCompositor {
       stencilBuffer: false,
       generateMipmaps: false,
     });
+    if(sampleDepth){rt.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);rt.depthTexture.minFilter=rt.depthTexture.magFilter=THREE.NearestFilter;}
     rt.texture.wrapS = THREE.ClampToEdgeWrapping;
     rt.texture.wrapT = THREE.ClampToEdgeWrapping;
     return { rt, w, h };
   }
 
   private disposeTarget(t: Target | null) {
-    if (t) t.rt.dispose();
+    if (t) {t.rt.depthTexture?.dispose();t.rt.dispose();}
   }
 
-  private ensureSize(w: number, h: number, quality: number) {
+  private ensureSize(w: number, h: number, quality: number, sampleDepth=false) {
     const cap = Math.min(this.maxTextureSize, 4096);
     const scale = Math.min(quality, cap / Math.max(w, h));
     const tw = Math.max(2, Math.round(w * scale));
@@ -509,17 +545,17 @@ export class FlintCompositor {
       this.a = this.makeTarget(tw, th, false);
       this.b = this.makeTarget(tw, th, false);
     }
-    if (!this.layerRT || this.layerRT.w !== tw || this.layerRT.h !== th) {
+    if (!this.layerRT || this.layerRT.w !== tw || this.layerRT.h !== th || !!this.layerRT.rt.depthTexture!==sampleDepth) {
       this.disposeTarget(this.layerRT);
       this.disposeTarget(this.matteRT);
       this.disposeTarget(this.fxRT);
       this.disposeTarget(this.tmpRT);
-      this.layerRT = this.makeTarget(tw, th, true);
+      this.layerRT = this.makeTarget(tw, th, true,sampleDepth);
       this.matteRT = this.makeTarget(tw, th, true);
       this.fxRT = this.makeTarget(tw, th, false);
       this.tmpRT = this.makeTarget(tw, th, false);
     }
-    const bytes = tw * th * 4 * 6;
+    const bytes = tw * th * 4 * (sampleDepth?7:6);
     this.stats.targets = 6;
     this.stats.textureBytes = bytes;
   }
@@ -620,7 +656,7 @@ export class FlintCompositor {
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
     this.compMat.dispose();
-    this.blitMat.dispose();
+    this.blitMat.dispose();this.dofMat.dispose();
     this.quad.geometry.dispose();
     this.stats.targets = 0;
     this.stats.textureBytes = 0;
@@ -732,8 +768,10 @@ export class FlintCompositor {
     this.stats.shaderErrors = [];
     this.lastResult = null;
 
+    const lens=normalizeDof(opts.dof),perspective=opts.camera instanceof THREE.PerspectiveCamera?opts.camera:null;
+    const useDof=!!(lens&&lens.blurRadius>0&&perspective&&this.renderer.capabilities.isWebGL2);
     const layered =
-      !!opts.offscreen ||
+      useDof || !!opts.offscreen ||
       this.isLayered(opts.items);
     this.stats.mode = layered ? 'composite' : 'direct';
 
@@ -752,7 +790,7 @@ export class FlintCompositor {
     }
 
     const scale = Math.max(0.25, Math.min(1, opts.scale ?? 1));
-    this.ensureSize(opts.width, opts.height, scale);
+    this.ensureSize(opts.width, opts.height, scale,useDof);
     const a = this.a!,
       b = this.b!,
       layerRT = this.layerRT!,
@@ -851,6 +889,12 @@ export class FlintCompositor {
         layerTex = applyEffects(layerTex, itemEffects!);
       }
 
+      if(useDof&&lens&&perspective&&layerRT.rt.depthTexture){
+        const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget;
+        const u=this.dofMat.uniforms;u.tInput.value=layerTex;u.tDepth.value=layerRT.rt.depthTexture;
+        u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);
+        this.drawQuad(this.dofMat,out);layerTex=out.rt.texture;
+      }
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
       const blend = item.blend || 'normal';
       this.composite(layerTex, acc.rt.texture, {

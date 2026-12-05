@@ -5,6 +5,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewFeature;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
 import org.json.JSONObject;
 import java.io.*;
 import java.util.concurrent.ExecutorService;
@@ -27,7 +31,7 @@ final class NativeVideoBridge {
     boolean active(){return active;}
     private void respond(JavaScriptReplyProxy reply,String id,boolean ok,String message){
         if(closed)return;
-        try{JSONObject o=new JSONObject().put("id",id).put("ok",ok);if(message!=null)o.put(ok?"detail":"error",message);reply.postMessage(o.toString());}catch(Exception ignored){}
+        try{JSONObject o=new JSONObject().put("id",id).put("ok",ok).put("binary",WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER));if(message!=null)o.put(ok?"detail":"error",message);reply.postMessage(o.toString());}catch(Exception ignored){}
     }
     private void cleanup(){
         if(encoder!=null){encoder.close();encoder=null;}
@@ -56,6 +60,22 @@ final class NativeVideoBridge {
                 catch(Exception e){pendingReply=null;active=false;worker.execute(this::cleanup);respond(reply,id,false,"Cannot open destination picker");}
             });
         });
+    }
+    /** 8-byte LE header: request ID, stream kind (1 video / 2 audio).
+     * One acknowledged binary chunk at a time. No base64 encoding/decoding. */
+    void binary(byte[] packet,JavaScriptReplyProxy reply,boolean otherBusy){
+        String id="";
+        try{
+            if(packet==null||packet.length<9||packet.length>8+512*1024)throw new IOException("Invalid binary codec packet");
+            ByteBuffer header=ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN);
+            id=Long.toString(Integer.toUnsignedLong(header.getInt()));
+            int kind=header.getInt();
+            if(closed||busy||pendingReply!=null||otherBusy||!active)throw new IOException("Codec busy or inactive");
+            if(kind!=1&&kind!=2)throw new IOException("Unknown binary stream");
+            if(kind==1&&!audioReady||kind==2&&audioReady)throw new IOException("Incorrect audio/video phase");
+            byte[] bytes=Arrays.copyOfRange(packet,8,packet.length);
+            task(reply,id,()->{if(kind==1)encoder.chunk(bytes);else audio.chunk(bytes);return null;},false);
+        }catch(Exception e){respond(reply,id,false,e.getMessage());}
     }
     void message(String raw,JavaScriptReplyProxy reply){
         String id="";

@@ -104,12 +104,12 @@ test('preview pinch and pan are view-only; Fit restores the composition',async({
   await boot(page);
   const p=await page.locator('.preview-board').boundingBox(),x=p!.x,y=p!.y+p!.height/2;
   await touch(page,[[{x:x+100,y},{x:x+200,y}],[{x:x+60,y},{x:x+260,y}]]);
-  await expect(page.locator('.phone-preview-status')).toHaveText('200%');
+  await expect(page.locator('.phone-preview-status')).toHaveText(/^200%\s*·\s*(Full|Half|Draft)$/);
   const before=await page.locator('.preview-board').getAttribute('style');
   await touch(page,[[{x:x+180,y}],[{x:x+220,y:y+15}]]);
   expect(await page.locator('.preview-board').getAttribute('style')).not.toBe(before);
   await page.getByRole('button',{name:'Fit preview',exact:true}).tap();
-  await expect(page.locator('.phone-preview-status')).toHaveText('100%');
+  await expect(page.locator('.phone-preview-status')).toHaveText(/^100%\s*·\s*(Full|Half|Draft)$/);
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'Preview controls',exact:true}).tap();
   await page.getByTitle('Preview quality',{exact:true}).selectOption('Half');

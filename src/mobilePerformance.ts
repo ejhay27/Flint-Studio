@@ -16,3 +16,12 @@ export function keepDecodedMedia(kind:string,start:number,duration:number,frame:
  const margin=Math.max(1,fps*2);
  return frame>=start-margin&&frame<start+duration+margin;
 }
+
+/** Cap intermediate composition targets as well as the visible canvas. */
+export function previewCompositionScale(width:number,height:number,quality:string,mobile:boolean,exporting:boolean){
+ if(exporting)return 1;
+ const base=quality==='Draft'?.5:quality==='Half'?.75:1;
+ if(!mobile||quality==='Full')return base;
+ const cap=quality==='Draft'?960:1280;
+ return Math.max(.25,Math.min(base,cap/Math.max(1,width,height)));
+}

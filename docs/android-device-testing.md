@@ -53,3 +53,23 @@ performance, recovery after process death, release signing and Play Store
 submission still need validation. The new gate must run successfully before
 an alpha can be called verified. To avoid cancelling jobs mid-validation,
 prefer holding further commits until the current checks complete.
+
+## Video preview and offline export reliability
+
+Both flat and spatial preview now use the same media initialization path,
+including automatic preload and media readiness/error listeners. Offline
+export uses separate source video elements so interactive playhead seeks
+cannot supersede its frame requests. Export decoders and independent frame
+snapshots are released at completion, failure and cancellation. Known
+source duration is refreshed after loading and sampling avoids the exact
+end-of-stream boundary. Decoder seek timeout closes the provider rather
+than accepting a later event for a different request. Tests cover queue
+rejection, redundant seek avoidance and pending seek events. HTMLVideoElement
+sampling remains approximate; it is not a guarantee of exact decoded PTS.
+Offline WebM and MP4 now reject failed required audio decoding/encoding
+rather than silently exporting a silent video; existing explicit no-Opus
+confirmation remains. Export failure messages are retained in the export
+panel and logged. The export regression waits for real media imports and
+reports a visible failure instead of only timing out waiting for a download.
+All new changes require fresh CI. Real video cutout pixels, WebM export,
+effect distinctness, and physical Android import reliability remain open.

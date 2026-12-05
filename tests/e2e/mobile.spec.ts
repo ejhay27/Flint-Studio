@@ -253,3 +253,18 @@ test('lost touch capture restores clip position without committing history',asyn
  expect((await save(page)).layers[0]).toMatchObject({start:0,duration:90});
  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
 });
+
+test('valid image import and corrupt image rejection keep the mobile editor alive',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.getByRole('button',{name:'New project',exact:true}).tap();
+ await page.getByRole('button',{name:'Create project',exact:true}).tap();
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+ const file=page.locator('input[type=file][multiple]').first();
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;const ctx=c.getContext('2d')!;ctx.fillStyle='#da4827';ctx.fillRect(0,0,64,64);return c.toDataURL('image/png').split(',')[1]});
+ await file.setInputFiles({name:'phone.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await expect(page.locator('.clip-block')).toHaveCount(1);
+ await file.setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('invalid image')});
+ await expect(page.getByText('Could not import broken.png',{exact:false})).toBeVisible();
+ await expect(page.locator('.clip-block')).toHaveCount(1);
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+});

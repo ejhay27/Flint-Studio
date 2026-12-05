@@ -108,3 +108,19 @@ instead of the actual 200% · Full zoom/quality label. Updated the assertion
 to require both parts. That correction and new audio tests are not yet
 verified. Emulator test was queued; physical device import crash remains
 unconfirmed. Latest audio changes are not included in the linked APK.
+
+## Auto Beat
+
+Auto Beat has Bass only, Non-bass impacts and Bass + impacts modes. The
+new deterministic detector uses independently filtered energy envelopes,
+roughly 30–160 Hz for bass and twice high-passed around 220 Hz for impacts.
+Adaptive onset thresholds, band-energy ratios, sensitivity and minimum gap
+reject sustained sound and reduce cross-band false positives. Combined mode
+merges nearby hits, not a synthesized BPM grid. Estimated bass tempo is
+reported only for sufficiently regular intervals. Markers are saved in source
+time with type and analysis settings, and existing beat snapping/reactive
+controls use the selected result. Trimmed-out markers are excluded. All audio
+processing is local; no AI. Android explicit analysis retains the 120-second
+source-duration safeguard. Filters are approximate, not isolated instrument
+stems or guaranteed detection of every musical hit. Synthetic regression tests
+were added; latest build and real music validation remain pending.

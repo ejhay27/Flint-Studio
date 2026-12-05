@@ -16,7 +16,10 @@ final class NativeVideoBridge {
     private final Activity activity;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private NativeVideoEncoder encoder;
-    private File temp;
+    private File temp,audioTemp,combinedTemp;
+    private NativeAudioEncoder audio;
+    private boolean audioReady;
+    private long durationUs;
     private boolean busy,active,closed;
     private String pendingId,name;
     private JavaScriptReplyProxy pendingReply;
@@ -28,7 +31,11 @@ final class NativeVideoBridge {
     }
     private void cleanup(){
         if(encoder!=null){encoder.close();encoder=null;}
+        if(audio!=null){audio.close();audio=null;}
         if(temp!=null){temp.delete();temp=null;}
+        if(audioTemp!=null){audioTemp.delete();audioTemp=null;}
+        if(combinedTemp!=null){combinedTemp.delete();combinedTemp=null;}
+        audioReady=false;
     }
     private interface Work {String run()throws Exception;}
     private void task(JavaScriptReplyProxy reply,String id,Work work,boolean pick){
@@ -62,15 +69,30 @@ final class NativeVideoBridge {
                 name=m.getString("name").replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_");
                 if(name.isEmpty()||name.length()>180)throw new IOException("Invalid filename");
                 int w=m.getInt("width"),h=m.getInt("height"),count=m.getInt("count"),bitrate=m.getInt("bitrate");double fps=m.getDouble("fps");
+                final int samples=m.optInt("audioSamples",0);
+                if(samples<0||samples>NativeAudioEncoder.RATE*600||!Double.isFinite(fps)||fps<=0||count<=0||Math.abs(samples-Math.round(count/fps*NativeAudioEncoder.RATE))>1&&samples!=0)throw new IOException("Invalid audio/video duration");
                 active=true;
                 task(reply,request,()->{
                     temp=File.createTempFile("flint-native-",".mp4",activity.getCacheDir());
-                    encoder=new NativeVideoEncoder(temp,w,h,fps,count,bitrate);return encoder.codecName;
+                    encoder=new NativeVideoEncoder(temp,w,h,fps,count,bitrate);
+                    durationUs=Math.round(count*1000000.0/fps);audioReady=samples==0;
+                    if(samples>0){audioTemp=File.createTempFile("flint-audio-",".mp4",activity.getCacheDir());audio=new NativeAudioEncoder(audioTemp,samples);}
+                    return encoder.codecName;
                 },false);
             }else{
                 if(!active)throw new IOException("No active native export");
                 switch(op){
+                    case "audioChunk":{
+                        if(audioReady)throw new IOException("Audio already finished");
+                        byte[] bytes=Base64.decode(m.getString("data"),Base64.NO_WRAP);
+                        if(bytes.length>128*1024)throw new IOException("PCM chunk too large");
+                        task(reply,request,()->{audio.chunk(bytes);return null;},false);break;
+                    }
+                    case "audioFinish":
+                        if(audioReady)throw new IOException("Audio already finished");
+                        task(reply,request,()->{audio.finish();audio=null;audioReady=true;return null;},false);break;
                     case "chunk":{
+                        if(!audioReady)throw new IOException("Finish audio before video");
                         byte[] bytes=Base64.decode(m.getString("data"),Base64.NO_WRAP);
                         if(bytes.length>128*1024)throw new IOException("Codec chunk too large");
                         task(reply,request,()->{encoder.chunk(bytes);return null;},false);break;
@@ -79,7 +101,8 @@ final class NativeVideoBridge {
                         int index=m.getInt("index");task(reply,request,()->{encoder.frame(index);return null;},false);break;
                     }
                     case "finish":
-                        task(reply,request,()->{encoder.finish();encoder=null;return null;},true);break;
+                        if(!audioReady)throw new IOException("Incomplete audio stream");
+                        task(reply,request,()->{encoder.finish();encoder=null;if(audioTemp!=null){combinedTemp=File.createTempFile("flint-av-",".mp4",activity.getCacheDir());NativeAudioEncoder.combine(temp,audioTemp,combinedTemp,durationUs);temp.delete();audioTemp.delete();}return null;},true);break;
                     case "abort":
                         busy=true;worker.execute(()->{cleanup();activity.runOnUiThread(()->{if(closed)return;active=false;busy=false;respond(reply,request,true,null);});});break;
                     default:throw new IOException("Unknown codec operation");
@@ -96,7 +119,7 @@ final class NativeVideoBridge {
             String failure=null;
             try{
                 if(uri==null)throw new IOException("Save cancelled");
-                try(InputStream in=new FileInputStream(temp);OutputStream out=activity.getContentResolver().openOutputStream(uri,"wt")){
+                try(InputStream in=new FileInputStream(combinedTemp!=null?combinedTemp:temp);OutputStream out=activity.getContentResolver().openOutputStream(uri,"wt")){
                     if(out==null)throw new IOException("Cannot open destination");
                     byte[] buffer=new byte[128*1024];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);out.flush();
                 }

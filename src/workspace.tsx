@@ -35,7 +35,7 @@ const[selected,setSelected]=useState(''),[selectedIds,setSelectedIds]=useState<s
 const[brushTarget,setBrushTarget]=useState<{layer:string;mask:string}|null>(null);
 const brushLayer=brushTarget?project.layers.find(l=>l.id===brushTarget.layer):undefined;
 const brushMask=brushLayer?.masks?.find(m=>m.id===brushTarget?.mask&&m.brush);
-useEffect(()=>{if(brushTarget&&!brushMask){setBrushTarget(null);setGestureProject(null)}},[brushTarget,brushMask]);
+useEffect(()=>{if(brushTarget&&(!brushMask||brushLayer?.locked||brushMask.locked||!brushMask.enabled||brushMask.opacity<=0)){setBrushTarget(null);setGestureProject(null)}},[brushTarget,brushMask,brushLayer?.locked]);
 const openBrush=()=>{
  if(!active||!['image','video'].includes(active.kind))return;
  if(active.locked)return notice('Unlock this layer before removing its background.');

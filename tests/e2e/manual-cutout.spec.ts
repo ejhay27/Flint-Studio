@@ -121,15 +121,23 @@ test.describe('touch gesture arbitration',()=>{test.use({hasTouch:true,isMobile:
  expect(await page.locator('.cutout-stage').evaluate(e=>e.scrollLeft)).toBeGreaterThan(0);
  expect((await save(page)).layers[0].masks[0].brush.strokes).toEqual([]);
 });});
-test('brush creation intersects a preceding path instead of revealing it; locked media refuses editing',async({page})=>{
+test('brush creation preserves earlier paths; locks also restore safely through Undo',async({page})=>{
  test.setTimeout(5*60_000);
  const scene=portraitScene(),path={...portraitScene(true).layers[0].masks[0],brush:undefined,featherX:0,featherY:0,expansion:0,points:[[100,100],[380,100],[380,420],[100,420]].map(([x,y])=>({x,y,ix:0,iy:0,ox:0,oy:0}))};
  scene.layers[0].masks=[path];await open(page,1366,scene);
  const data=await save(page);expect(data.layers[0].masks).toHaveLength(2);expect(data.layers[0].masks[1].mode).toBe('intersect');
- const locked=portraitScene();locked.layers[0].locked=true;await importScene(page,locked);
+ const locked=portraitScene(true);locked.layers[0].locked=true;await importScene(page,locked);
  await page.getByRole('button',{name:'Select layer Eileen Collins',exact:true}).click();
  await page.getByRole('button',{name:'Properties',exact:true}).click();
  await expect(page.getByRole('button',{name:'Manual cutout',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Toggle layer lock',exact:true}).click();
+ await page.getByRole('button',{name:'Manual cutout',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Manual cutout',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Undo cutout edit',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Manual cutout',exact:true})).toBeHidden();
+ await expect(page.getByRole('button',{name:'Manual cutout',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Toggle layer lock',exact:true})).toBeFocused();
+ expect((await save(page)).layers[0].locked).toBe(true);
 });
 test('a static manual cutout also survives seeking real locally imported video',async({page})=>{
  test.setTimeout(5*60_000);await page.goto('/');

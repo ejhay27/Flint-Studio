@@ -30,7 +30,11 @@ export function BrushCutout(p:Props){
  useEffect(()=>{
   const el=dialog.current!,opener=document.activeElement as HTMLElement|null;
   el.showModal();
-  return()=>{latest.current.onDraft(null);el.close();if(opener?.isConnected)opener.focus()};
+  return()=>{
+   latest.current.onDraft(null);el.close();
+   if(opener?.isConnected&&!opener.matches(':disabled'))opener.focus();
+   else (document.querySelector<HTMLElement>('#inspector-panel [aria-label="Toggle layer lock"]')||document.querySelector<HTMLElement>('#inspector-panel button:not(:disabled)'))?.focus();
+  };
  },[]);
  useEffect(()=>{
   // Copy only the production render. This loop exists only while the editor is open.

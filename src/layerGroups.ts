@@ -18,7 +18,7 @@ export function ungroupLayers(layers:Layer[],groupId:string,width:number,height:
  if(!g||g.kind!=='group')throw Error('Select a group layer.');
  const children=layers.filter(l=>l.parentId===g.id);
  if(g.locked||children.some(l=>l.locked))throw Error('Unlock the group and its children before ungrouping.');
- if(g.rotationX||g.rotationY||g.keys.some(k=>k.rotationX||k.rotationY)||g.effects?.length||g.masks?.length||g.beatSync||g.trackAttach?.enabled||g.stabilize?.enabled||g.trackMatte||g.cornerPin?.enabled)
+ if(g.groupIsolation||g.rotationX||g.rotationY||g.keys.some(k=>k.rotationX||k.rotationY)||g.effects?.length||g.masks?.length||g.beatSync||g.trackAttach?.enabled||g.stabilize?.enabled||g.trackMatte||g.cornerPin?.enabled)
   throw Error('This group has 3D tilt or compositing settings. Reset those or use a pre-composition before ungrouping.');
  if((g.rotation||g.keys.some(k=>k.rotation))&&(children.some(l=>l.rotationX||l.rotationY||l.keys.some(k=>k.rotationX||k.rotationY))))throw Error('Ungrouping rotated 3D children requires transform baking.');
  const transformed=g.keys.length>0||g.x!==width/2||g.y!==height/2||g.z!==0||g.scale!==1||g.rotation!==0||g.opacity!==1;

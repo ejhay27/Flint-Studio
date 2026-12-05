@@ -91,6 +91,7 @@ export type LayerPass = {
 export type GroupPass = {
   id: string;
   objects: THREE.Object3D[];
+  effects?: EffectUniforms | null;
   opacity?: number;
   blend?: BlendMode;
   mask?: MaskRef | null;
@@ -856,7 +857,7 @@ export class FlintCompositor {
       if (item.type === 'group') this.stats.groups++;
       const itemMatte = item.type === 'layer' ? item.matte : null;
       const itemPin = item.type === 'layer' ? item.pin : null;
-      const itemEffects = item.type === 'layer' ? item.effects : null;
+      const itemEffects = item.effects;
       let matteTex: THREE.Texture | null = null;
       if (itemMatte) {
         const src = byId.get(itemMatte.sourceId);

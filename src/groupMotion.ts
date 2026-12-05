@@ -14,9 +14,9 @@ export function composeGroupPose<T extends GroupPose>(group:GroupPose,child:T,wi
  const a=group.rotation*Math.PI/180,s=group.scale||1,x=(child.x-width/2)*s,y=(child.y-height/2)*s;
  return {...child,x:group.x+x*Math.cos(a)-y*Math.sin(a),y:group.y+x*Math.sin(a)+y*Math.cos(a),z:(group.z||0)+(child.z||0)*s,scale:s*(child.scale||1),rotation:group.rotation+child.rotation,opacity:Math.max(0,Math.min(1,group.opacity))*Math.max(0,Math.min(1,child.opacity))};
 }
-export function ancestorGroupOpacity(layer:Layer,layers:Layer[],frame:number):number{
+export function ancestorGroupOpacity(layer:Layer,layers:Layer[],frame:number,skip:ReadonlySet<string>=new Set()):number{
  let opacity=1,cur=layer.parentId;const seen=new Set([layer.id]);
- while(cur&&!seen.has(cur)){seen.add(cur);const parent=layers.find(l=>l.id===cur);if(!parent)break;if(parent.kind==='group')opacity*=Math.max(0,Math.min(1,sampleLayerPose(parent,frame).opacity));cur=parent.parentId}
+ while(cur&&!seen.has(cur)){seen.add(cur);const parent=layers.find(l=>l.id===cur);if(!parent)break;if(parent.kind==='group'&&!skip.has(parent.id))opacity*=Math.max(0,Math.min(1,sampleLayerPose(parent,frame).opacity));cur=parent.parentId}
  return opacity;
 }
 export function inheritedPlanarPose<T extends GroupPose>(layer:Layer,local:T,layers:Layer[],frame:number,width:number,height:number):T{

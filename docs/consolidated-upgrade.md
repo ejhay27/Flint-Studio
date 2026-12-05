@@ -20,8 +20,14 @@ Additional integration fixes:
 Verification: original individual PR unit/build jobs passed as observed before
 integration. Consolidated CI must independently rerun; no claim of full browser,
 physical-device, long-duration or 4K verification. Existing WebM and MP4 codec
-limitations are documented. Automatic model-based segmentation, speech-to-text,
-advanced speed curves, graphical grading workspace/LUTs/scopes and native Rust
-runtime are not delivered by this branch. Do not present them as complete.
+limitations are documented. Flint is intentionally AI-free: no model inference, speech recognition, or cloud APIs.
+The new retiming controls implement a linear video speed ramp and freeze frames,
+with source continuity through trim/split and common preview/export timing.
+The new Color Matte effect removes a selected background color with adjustable
+chroma/luma tolerance, softness and despill. Neither tool is AI-based.
+Separate audio remains unchanged by video retiming. Reverse playback,
+arbitrary multipoint speed curves, graphical grading workspace/LUTs/scopes,
+true temporal motion blur, depth of field and native Rust runtime remain open.
+New tests require integrated CI and physical-device validation.
 
 Review this integrated branch before replacing any existing development branch.

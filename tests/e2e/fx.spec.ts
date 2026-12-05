@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {EFFECTS,createEffect} from '../../src/effects';
 import {sceneMaskGlow,encodeScene} from './scenes';
-const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g"><stop stop-color="#af2233"/><stop offset="1" stop-color="#22bbee"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><path d="M20 10H80V150H20zM120 20h30v40h-30zM170 90h100v15H170z" fill="#00ff00"/><circle cx="220" cy="55" r="23" fill="#fff"/><path d="M10 170L300 130" stroke="#000" stroke-width="7"/></svg>`;
+const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g"><stop stop-color="#af2233"/><stop offset="1" stop-color="#22bbee"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><path d="M20 10H80V150H20zM120 20h30v40h-30zM170 90h100v15H170z" fill="#00ff00"/><rect x="23" y="30" width="51" height="50" fill="#008000"/><rect x="23" y="90" width="51" height="50" fill="#004800"/><circle cx="220" cy="55" r="23" fill="#fff"/><path d="M10 170L300 130" stroke="#000" stroke-width="7"/></svg>`;
 export const fxScene=(effects:any[]=[])=>({...sceneMaskGlow,name:'Effect laboratory',width:320,height:180,layers:[{...sceneMaskGlow.layers[0],id:'art',name:'Color study',kind:'image',src:'data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64'),x:160,y:90,masks:[],effects}]});
 export async function pixels(page:Page,effects:any[]=[]){
   await page.goto('/?project='+encodeScene(fxScene(effects)));

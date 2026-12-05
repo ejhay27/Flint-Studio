@@ -1,3 +1,4 @@
+import {hasExpressions} from './motionExpressions';
 import type {Layer,Project} from './workspace';
 export const BOOLEAN_OPERATIONS=['union','subtract','intersect','exclude','divide'] as const;
 export type BooleanOperation=typeof BOOLEAN_OPERATIONS[number];
@@ -9,7 +10,7 @@ export function validBooleanLink(value:unknown):value is BooleanLink{
 }
 export function validateBooleanSources(chosen:Layer[]){
  if(chosen.length<2||chosen.length>32||chosen.some(l=>l.kind!=='shape'||l.booleanLink||l.vectorClosed===false))throw Error('Select 2–32 independent closed vector shapes.');
- if(chosen.some(l=>l.parentId||l.keys.length||l.vectorKeys?.length||l.motionPath?.enabled||l.shapeModifiers?.some(m=>m.enabled)||l.rotationX||l.rotationY||l.z||l.extrusion||l.beatSync||l.trackAttach?.enabled||l.stabilize?.enabled))throw Error('Live Boolean paths require static, unparented 2D shapes.');
+ if(chosen.some(l=>l.parentId||l.keys.length||l.vectorKeys?.length||l.motionPath?.enabled||hasExpressions(l.motionExpressions)||l.shapeModifiers?.some(m=>m.enabled)||l.rotationX||l.rotationY||l.z||l.extrusion||l.beatSync||l.trackAttach?.enabled||l.stabilize?.enabled))throw Error('Live Boolean paths require static, unparented 2D shapes.');
  if(chosen.some(l=>!l.vectorPath&&!['circle','ellipse','rectangle','rounded rectangle','star','triangle','polygon','diamond'].includes(l.shapeType||'ellipse')))throw Error('This primitive is not supported for Boolean paths.');
 }
 function signature(sources:Layer[],op:BooleanOperation,w:number,h:number){

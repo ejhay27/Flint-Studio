@@ -34,8 +34,12 @@ export function usePhoneTapActivation(enabled:boolean) {
     },
     onClickCapture:(e:React.MouseEvent<HTMLDivElement>)=>{
       const c=consumed.current,n=e.nativeEvent as MouseEvent&{pointerType?:string;pointerId?:number};
-      // Opening a sheet can retarget the delayed native click to its scrim.
-      if(c&&n.isTrusted&&n.detail>0&&n.pointerType!=='mouse'&&Date.now()-c.at<700&&(n.pointerId===undefined||n.pointerId===c.id)){
+      // Opening a sheet can retarget the native click to its scrim. A busy
+      // renderer can delay that click arbitrarily: pointer identity, not elapsed
+      // wall time, owns modern compatibility clicks. Keep the bounded fallback
+      // only for older browsers that don't expose a click pointerId.
+      if(c&&n.isTrusted&&n.detail>0&&n.pointerType!=='mouse'&&
+        (n.pointerId===undefined?Date.now()-c.at<700:n.pointerId===c.id)){
         e.preventDefault();e.stopPropagation();
       }
     },

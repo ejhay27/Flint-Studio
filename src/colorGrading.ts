@@ -1,0 +1,63 @@
+import type {EffectDefinition,EffectInstance,EffectParam} from './effects';
+
+const kinds=['video','image','text','shape','group','particle','adjustment'];
+const n=(key:string,label:string,initial:number,min:number,max:number,step=.01):EffectParam=>({key,label,initial,min,max,step});
+
+// IDs 62–65 extend the existing shader namespace; old IDs remain stable.
+// Defaults are deliberately visible, like the existing effect library.
+export const GRADING_EFFECTS:EffectDefinition[]=[
+ {id:'grade-levels',name:'Levels',category:'Color',description:'Remap input black/white, gamma and output white in linear RGB',shader:62,kinds,params:[
+  n('black','Input black',.08,0,.95),n('white','Input white',.84,.05,1),n('gamma','Midtone gamma',1.25,.2,3),n('output','Output white',.9,.1,1)]},
+ {id:'grade-rgb-curve',name:'RGB Curve',category:'Color',description:'Four-segment tonal curve; channel 0 RGB, 1 red, 2 green, 3 blue',shader:63,kinds,params:[
+  n('quarter','25% output',.13,0,1),n('middle','50% output',.57,0,1),n('threeQuarter','75% output',.92,0,1),n('channel','Channel (0 RGB / 1 R / 2 G / 3 B)',0,0,3,1)]},
+ {id:'grade-tonal-range',name:'Tonal Range',category:'Color',description:'Independent luminance-weighted shadows, midtones and highlights',shader:64,kinds,params:[
+  n('shadows','Shadows',.25,-1,1),n('midtones','Midtones',-.2,-1,1),n('highlights','Highlights',-.3,-1,1),n('pivot','Midtone pivot',.45,.15,.85)]},
+ {id:'grade-rgb-balance',name:'Tonal RGB Balance',category:'Color',description:'Signed RGB offsets restricted to shadows, midtones or highlights',shader:65,kinds,params:[
+  n('red','Red / cyan',.28,-1,1),n('green','Green / magenta',-.1,-1,1),n('blue','Blue / yellow',.12,-1,1),n('range','Range (0 shadows / 1 mids / 2 highs)',0,0,2,1)]},
+];
+
+export function gradingEffectVector(effect:EffectInstance,values:Record<string,number|string>):[number,number,number,number]|undefined{
+ const def=GRADING_EFFECTS.find(d=>d.id===effect.type);
+ if(!def)return;
+ const packed=def.params.map(p=>{
+  const value=Number(values[p.key]??p.initial);
+  const safe=Number.isFinite(value)?value:Number(p.initial);
+  const bounded=Math.max(p.min!,Math.min(p.max!,safe));
+  return p.step===1?Math.round(bounded):bounded;
+ });
+ return [packed[0],packed[1],packed[2],packed[3]];
+}
+
+/** Straight-alpha, linear RGB. Only RGB is altered; mask/alpha remain intact. */
+export const GRADING_EFFECT_SHADER=`
+else if(t==62){
+ float lo=clamp(p.x,0.0,.95),hi=max(lo+.01,clamp(p.y,.05,1.0));
+ vec3 levels=clamp((c.rgb-vec3(lo))/(hi-lo),0.0,1.0);
+ c.rgb=pow(levels,vec3(1.0/max(.2,p.z)))*p.w;
+}else if(t==63){
+ vec3 value=clamp(c.rgb,0.0,1.0);
+ vec3 first=mix(vec3(0.0),vec3(p.x),clamp(value*4.0,0.0,1.0));
+ vec3 second=mix(vec3(p.x),vec3(p.y),clamp((value-.25)*4.0,0.0,1.0));
+ vec3 third=mix(vec3(p.y),vec3(p.z),clamp((value-.5)*4.0,0.0,1.0));
+ vec3 fourth=mix(vec3(p.z),vec3(1.0),clamp((value-.75)*4.0,0.0,1.0));
+ vec3 curve=mix(mix(first,second,step(vec3(.25),value)),mix(third,fourth,step(vec3(.75),value)),step(vec3(.5),value));
+ int channel=int(p.w+.5);
+ if(channel==0)c.rgb=curve;
+ else if(channel==1)c.r=curve.r;
+ else if(channel==2)c.g=curve.g;
+ else c.b=curve.b;
+}else if(t==64){
+ float luma=clamp(dot(c.rgb,vec3(.2126,.7152,.0722)),0.0,1.0);
+ float shadows=1.0-smoothstep(0.0,p.w,luma);
+ float highlights=smoothstep(p.w,1.0,luma);
+ float mids=1.0-shadows-highlights;
+ float change=(p.x*shadows+p.y*mids+p.z*highlights)*.45;
+ c.rgb=clamp(c.rgb+vec3(change),0.0,1.0);
+}else if(t==65){
+ float luma=clamp(dot(c.rgb,vec3(.2126,.7152,.0722)),0.0,1.0);
+ float low=1.0-smoothstep(0.0,.55,luma),high=smoothstep(.45,1.0,luma);
+ int band=int(p.w+.5);
+ float weight=band==0?low:band==2?high:max(0.0,1.0-low-high);
+ c.rgb=clamp(c.rgb+p.xyz*weight*.45,0.0,1.0);
+}
+`;

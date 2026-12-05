@@ -174,19 +174,21 @@ export async function encodeOpusPcm(opts: {
   let chunks = 0;
   let meta: OpusMeta | null = null;
   let cancelled = false;
+  let encoderError: Error | null = null;
   const encoder = new AE({
-    output: (chunk: any) => {
+    output: (chunk: any, metadata?: any) => {
       const buf = new Uint8Array(chunk.byteLength);
       chunk.copyTo(buf);
-      const desc = chunk.metadata?.decoderConfig?.description;
+      const desc = (metadata ?? chunk.metadata)?.decoderConfig?.description;
       if (!meta) {
-        const priv = desc ? new Uint8Array(desc instanceof ArrayBuffer ? desc : desc.buffer ?? desc) : undefined;
+        const priv = desc instanceof ArrayBuffer ? new Uint8Array(desc).slice() : ArrayBuffer.isView(desc) ? new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength).slice() : undefined;
+        const preSkip = priv && priv.length >= 12 ? priv[10] | (priv[11] << 8) : 0;
         meta = {
           sampleRate: rate,
           channels,
           // Opus pre-skip lives at bytes 10..11 of OpusHead; read it, never invent it.
-          preSkip: priv && priv.length >= 12 ? priv[10] | (priv[11] << 8) : 0,
-          codecDelayUs: 0,
+          preSkip,
+          codecDelayUs: Math.round(preSkip * 1_000_000 / OPUS_SAMPLE_RATE),
           seekPreRollUs: 80_000,
           codecPrivate: priv,
         };
@@ -195,17 +197,19 @@ export async function encodeOpusPcm(opts: {
       opts.onChunk({ data: buf, timestamp: chunk.timestamp / 1e6, duration: (chunk.duration ?? 20_000) / 1e6, keyframe: true });
       chunks++;
     },
-    error: (e: any) => { throw e instanceof Error ? e : new Error(String(e)); },
+    error: (e: any) => { encoderError = e instanceof Error ? e : new Error(String(e)); },
   });
-  encoder.configure(config);
   try {
+    encoder.configure(config);
     const srcRate = opts.pcm.sampleRate;
     const srcChannels = Array.from({ length: channels }, (_, c) => resampleChannel(opts.pcm.getChannelData(c), srcRate, rate));
     const startSample = Math.max(0, Math.round(opts.startSec * rate));
     const endSample = Math.min(srcChannels[0].length, Math.round(opts.endSec * rate));
     for (let pos = startSample; pos < endSample; pos += OPUS_FRAME_SAMPLES) {
       if (opts.signal?.aborted) { cancelled = true; break; }
+      if (encoderError) throw encoderError;
       while ((encoder.encodeQueueSize ?? 0) >= maxQueue) {
+        if (encoderError) throw encoderError;
         await sleep(1);
         if (opts.signal?.aborted) { cancelled = true; break; }
       }
@@ -218,12 +222,15 @@ export async function encodeOpusPcm(opts: {
         sampleRate: rate,
         numberOfFrames: count,
         numberOfChannels: channels,
-        timestamp: Math.round((pos / rate) * 1e6),
+        timestamp: Math.round(((pos - startSample) / rate) * 1e6),
         data: planar,
       });
       try { encoder.encode(data); } finally { data.close?.(); }
     }
-    if (!cancelled) await encoder.flush();
+    if (!cancelled) {
+      await encoder.flush();
+      if (encoderError) throw encoderError;
+    }
   } finally {
     try { encoder.close(); } catch { /* already closed */ }
   }

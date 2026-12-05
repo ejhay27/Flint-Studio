@@ -127,7 +127,8 @@ test('webm muxer enforces monotonic timestamps and reports duration', () => {
 
 test('vint/uint encodings round-trip expected widths', () => {
   assert.deepEqual([...W.vint(1)], [0x81]);
-  assert.deepEqual([...W.vint(127)], [0xff]);
+  assert.deepEqual([...W.vint(126)], [0xfe]);
+  assert.deepEqual([...W.vint(127)], [0x40, 0x7f]);
   assert.deepEqual([...W.vint(128)], [0x40, 0x80]);
   assert.deepEqual([...W.elemId(0x1a45dfa3)], [0x1a, 0x45, 0xdf, 0xa3]);
 });
@@ -158,4 +159,79 @@ test('audio chunks require an audio track and cannot follow finalisation', () =>
   withAudio.addAudioChunk({ data: new Uint8Array([1]), timestamp: 0, duration: 0.02, keyframe: true });
   withAudio.finalize();
   assert.throws(() => withAudio.addAudioChunk({ data: new Uint8Array([2]), timestamp: 0.02, duration: 0.02, keyframe: true }), /already finalised/);
+});
+
+/** Parse the emitted EBML structure instead of counting marker bytes in payloads. */
+function elements(bytes, from = 0, to = bytes.length) {
+  const out = [];
+  let p = from;
+  while (p < to) {
+    const width = b => {
+      let n = 1;
+      while (n <= 8 && !(b & (0x80 >> (n - 1)))) n++;
+      assert.ok(n <= 8, 'invalid EBML prefix');
+      return n;
+    };
+    const idWidth = width(bytes[p]);
+    let id = 0;
+    for (let i = 0; i < idWidth; i++) id = id * 256 + bytes[p++];
+    const sizeWidth = width(bytes[p]);
+    let size = bytes[p++] & (0xff >> sizeWidth);
+    for (let i = 1; i < sizeWidth; i++) size = size * 256 + bytes[p++];
+    assert.ok(p + size <= to, 'element size must stay inside parent');
+    out.push({ id, from: p, to: p + size });
+    p += size;
+  }
+  return out;
+}
+function segmentChildren(bytes) {
+  const seg = elements(bytes).find(e => e.id === 0x18538067);
+  assert.ok(seg);
+  return elements(bytes, seg.from, seg.to);
+}
+function segmentDurationMs(bytes) {
+  const info = segmentChildren(bytes).find(e => e.id === 0x1549a966);
+  const duration = elements(bytes, info.from, info.to).find(e => e.id === 0x4489);
+  return new DataView(bytes.buffer, bytes.byteOffset + duration.from, 8).getFloat64(0);
+}
+function packetTimes(bytes) {
+  const result = [];
+  for (const cluster of segmentChildren(bytes).filter(e => e.id === 0x1f43b675)) {
+    const children = elements(bytes, cluster.from, cluster.to);
+    const time = children.find(e => e.id === 0xe7);
+    let base = 0;
+    for (let i = time.from; i < time.to; i++) base = base * 256 + bytes[i];
+    for (const block of children.filter(e => e.id === 0xa3)) {
+      const dv = new DataView(bytes.buffer, bytes.byteOffset + block.from, block.to - block.from);
+      const relative = dv.getInt16(1);
+      assert.ok(relative >= 0, 'cluster must not contain negative offsets');
+      result.push({ track: dv.getUint8(0) & 0x7f, time: base + relative });
+    }
+  }
+  return result;
+}
+test('WebM Duration is written in millisecond ticks, including the last frame', () => {
+  const mux = new W.WebmMuxer({ codec: 'V_VP8', width: 1280, height: 720, fps: 30 });
+  for (let i = 0; i < 13; i++) mux.addChunk({ data: Uint8Array.of(i), timestamp: i / 30, duration: 1 / 30, keyframe: i === 0 });
+  assert.ok(Math.abs(segmentDurationMs(mux.finalize()) - 13000 / 30) < 0.001);
+});
+test('audio-first exports longer than a cluster preserve chronological packet timestamps', () => {
+  const mux = new W.WebmMuxer({ codec: 'V_VP8', width: 320, height: 180, fps: 1, audio: { sampleRate: 48000, channels: 1, codecPrivate: W.opusHead(1) } });
+  const data = Uint8Array.of(1, 2, 3);
+  for (let i = 0; i < 2000; i++) mux.addAudioChunk({ data, timestamp: i / 50, duration: 0.02, keyframe: true });
+  for (let i = 0; i < 40; i++) mux.addChunk({ data, timestamp: i, duration: 1, keyframe: i % 2 === 0 });
+  const bytes = mux.finalize();
+  const actual = packetTimes(bytes);
+  assert.equal(actual.length, 2040);
+  assert.deepEqual(actual.filter(p => p.track === 1).map(p => p.time), Array.from({length: 40}, (_, i) => i * 1000));
+  assert.deepEqual(actual.filter(p => p.track === 2).map(p => p.time), Array.from({length: 2000}, (_, i) => i * 20));
+  assert.ok(actual.every((p, i) => i === 0 || p.time >= actual[i-1].time), 'packets must be chronological across clusters');
+  assert.equal(segmentDurationMs(bytes), 40000);
+});
+test('container duration includes the end of the longer audio track', () => {
+  const mux = new W.WebmMuxer({codec:'V_VP8',width:320,height:180,fps:25,audio:{sampleRate:48000,channels:1}});
+  const data = Uint8Array.of(1);
+  mux.addAudioChunk({data,timestamp:0.1,duration:0.02,keyframe:true});
+  mux.addChunk({data,timestamp:0,duration:0.04,keyframe:true});
+  assert.ok(Math.abs(segmentDurationMs(mux.finalize()) - 120) < 0.001);
 });

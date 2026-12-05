@@ -1,9 +1,9 @@
 import React,{useMemo,useRef,useState} from 'react';
 import {contourPath,moveVectorNode,setNodeMode,splitVectorSegment,removeVectorNode,setContourClosed,primitiveContour,MAX_VECTOR_NODES,type VectorContour,type Point} from './vectorNodes';
 import {readVectorContours} from './vectorPathImport';
-type Props={path?:string;shape:string;color:string;stroke:string;strokeWidth:number;locked:boolean;onCommit:(path:string,closed:boolean)=>void};
+type Props={contours?:VectorContour[];animated?:boolean;onAddKey?:(contours:VectorContour[])=>void;path?:string;shape:string;color:string;stroke:string;strokeWidth:number;locked:boolean;onCommit:(path:string,closed:boolean,contours:VectorContour[])=>void};
 export function VectorNodeEditor(p:Props){
- const source=useMemo(()=>{try{if(p.path)return {contours:readVectorContours(p.path),error:''};const c=primitiveContour(p.shape);return {contours:c?[c]:[],error:c?'':'This primitive cannot be converted in the node editor yet.'}}catch(e){return {contours:[],error:e instanceof Error?e.message:String(e)}}},[p.path,p.shape]);
+ const source=useMemo(()=>{try{if(p.contours?.length)return {contours:p.contours,error:''};if(p.path)return {contours:readVectorContours(p.path),error:''};const c=primitiveContour(p.shape);return {contours:c?[c]:[],error:c?'':'This primitive cannot be converted in the node editor yet.'}}catch(e){return {contours:[],error:e instanceof Error?e.message:String(e)}}},[p.path,p.shape,p.contours]);
  const [contour,setContour]=useState(0),[selected,setSelected]=useState(0),[draft,setDraft]=useState<VectorContour[]|null>(null);
  const drag=useRef<{index:number;contour:number;part:'point'|'in'|'out';pointer:number;base:VectorContour[];latest:VectorContour[];moved:boolean;view:{x:number;y:number;w:number;h:number};matrix:DOMMatrix|null}|null>(null);
  const svg=useRef<SVGSVGElement>(null);
@@ -14,7 +14,7 @@ export function VectorNodeEditor(p:Props){
   return{x:(minX+maxX-size)/2,y:(minY+maxY-size)/2,w:size,h:size};
  },[source]);
  const box=drag.current?.view||bounds,unit=box.w/320;
- const commit=(all:VectorContour[])=>{if(p.locked)return;p.onCommit(all.map(contourPath).join(' '),all.every(c=>c.closed))};
+ const commit=(all:VectorContour[])=>{if(p.locked)return;p.onCommit(all.map(contourPath).join(' '),all.every(c=>c.closed),all)};
  const replace=(next:VectorContour)=>commit(contours.map((v,i)=>i===ci?next:v));
  const start=(e:React.PointerEvent<SVGElement>,i:number,part:'point'|'in'|'out')=>{
   if(p.locked||e.button!==0||drag.current)return;e.preventDefault();e.stopPropagation();setSelected(i);
@@ -41,12 +41,12 @@ export function VectorNodeEditor(p:Props){
   <label className="inline-setting">Anchor<select value={index} onChange={e=>setSelected(+e.target.value)}>{c.nodes.map((_,i)=><option key={i} value={i}>{i+1}</option>)}</select></label>
   <div className="prop-grid">{(['x','y'] as const).map(axis=><label key={axis}>Anchor {axis.toUpperCase()}<input type="number" disabled={p.locked} value={Math.round(n.point[axis]*100)/100} onChange={e=>{const value=Number(e.target.value);if(Number.isFinite(value))replace(moveVectorNode(c,index,'point',{...n.point,[axis]:Math.max(-100000,Math.min(100000,value))}))}}/></label>)}</div>
   <div className="action-grid">
-   <button disabled={p.locked||count>=MAX_VECTOR_NODES||!c.closed&&index===c.nodes.length-1} onClick={()=>{replace(splitVectorSegment(c,index));setSelected(index+1)}}>Insert anchor</button>
-   <button disabled={p.locked||c.nodes.length<=(c.closed?3:2)} onClick={()=>{replace(removeVectorNode(c,index));setSelected(Math.max(0,index-1))}}>Delete anchor</button>
+   <button disabled={p.locked||p.animated||count>=MAX_VECTOR_NODES||!c.closed&&index===c.nodes.length-1} onClick={()=>{replace(splitVectorSegment(c,index));setSelected(index+1)}}>Insert anchor</button>
+   <button disabled={p.locked||p.animated||c.nodes.length<=(c.closed?3:2)} onClick={()=>{replace(removeVectorNode(c,index));setSelected(Math.max(0,index-1))}}>Delete anchor</button>
    <button disabled={p.locked} aria-pressed={n.smooth} onClick={()=>replace(setNodeMode(c,index,true))}>Smooth</button>
    <button disabled={p.locked} onClick={()=>replace(setNodeMode(c,index,false))}>Corner</button>
-   <button disabled={p.locked||!c.closed&&c.nodes.length<3} onClick={()=>replace(setContourClosed(c,!c.closed))}>{c.closed?'Open path':'Close path'}</button>
+   <button disabled={p.locked||p.animated||!c.closed&&c.nodes.length<3} onClick={()=>replace(setContourClosed(c,!c.closed))}>{c.closed?'Open path':'Close path'}</button>
   </div>
-  <p className="inspect-hint">Drag anchors or Bézier handles. Select an anchor to insert after it. Each drag is one undoable edit.</p>
+  {p.onAddKey&&<button className="wide-btn" disabled={p.locked} onClick={()=>p.onAddKey?.(contours)}>Add path keyframe</button>}{p.animated&&<p className="inspect-hint">Anchor count and contour closure stay fixed during animation. Edit anchor positions and handles to create new keys.</p>}<p className="inspect-hint">Drag anchors or Bézier handles. Select an anchor to insert after it. Each drag is one undoable edit.</p>
  </div>;
 }

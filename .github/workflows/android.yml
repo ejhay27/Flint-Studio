@@ -42,7 +42,28 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
-      - run: gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Assemble debug and instrumentation APKs
+        shell: bash
+        run: |
+          set -o pipefail
+          if gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle-build.log; then
+            exit 0
+          fi
+          # A missing remote artifact can be a transient repository/cache issue.
+          # Retry dependency resolution once; do not hide compilation failures.
+          if grep -Eq 'Could not resolve all artifacts|Could not find org\.jetbrains\.kotlin:kotlin-stdlib-jdk8|Could not GET' gradle-build.log; then
+            gradle -p android --no-daemon --refresh-dependencies :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle-retry.log
+          else
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Flint-Android-build-diagnostics
+          path: |
+            gradle-build.log
+            gradle-retry.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Flint-Android-debug

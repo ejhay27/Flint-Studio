@@ -1,9 +1,9 @@
 import React,{useMemo,useRef,useState} from 'react';
 import {contourPath,moveVectorNode,setNodeMode,splitVectorSegment,removeVectorNode,setContourClosed,primitiveContour,MAX_VECTOR_NODES,type VectorContour,type Point} from './vectorNodes';
 import {readVectorContours} from './vectorPathImport';
-type Props={contours?:VectorContour[];animated?:boolean;onAddKey?:(contours:VectorContour[])=>void;path?:string;shape:string;color:string;stroke:string;strokeWidth:number;locked:boolean;onCommit:(path:string,closed:boolean,contours:VectorContour[])=>void};
+type Props={roundness?:number;contours?:VectorContour[];animated?:boolean;onAddKey?:(contours:VectorContour[])=>void;path?:string;shape:string;color:string;stroke:string;strokeWidth:number;locked:boolean;onCommit:(path:string,closed:boolean,contours:VectorContour[])=>void};
 export function VectorNodeEditor(p:Props){
- const source=useMemo(()=>{try{if(p.contours?.length)return {contours:p.contours,error:''};if(p.path)return {contours:readVectorContours(p.path),error:''};const c=primitiveContour(p.shape);return {contours:c?[c]:[],error:c?'':'This primitive cannot be converted in the node editor yet.'}}catch(e){return {contours:[],error:e instanceof Error?e.message:String(e)}}},[p.path,p.shape,p.contours]);
+ const source=useMemo(()=>{try{if(p.contours?.length)return {contours:p.contours,error:''};if(p.path)return {contours:readVectorContours(p.path),error:''};const c=primitiveContour(p.shape,p.roundness);return {contours:c?[c]:[],error:c?'':'This primitive cannot be converted in the node editor yet.'}}catch(e){return {contours:[],error:e instanceof Error?e.message:String(e)}}},[p.path,p.shape,p.contours,p.roundness]);
  const [contour,setContour]=useState(0),[selected,setSelected]=useState(0),[draft,setDraft]=useState<VectorContour[]|null>(null);
  const drag=useRef<{index:number;contour:number;part:'point'|'in'|'out';pointer:number;base:VectorContour[];latest:VectorContour[];moved:boolean;view:{x:number;y:number;w:number;h:number};matrix:DOMMatrix|null}|null>(null);
  const svg=useRef<SVGSVGElement>(null);

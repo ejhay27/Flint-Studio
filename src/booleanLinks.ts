@@ -13,7 +13,7 @@ export function validateBooleanSources(chosen:Layer[]){
  if(chosen.some(l=>!l.vectorPath&&!['circle','ellipse','rectangle','rounded rectangle','star','triangle','polygon','diamond'].includes(l.shapeType||'ellipse')))throw Error('This primitive is not supported for Boolean paths.');
 }
 function signature(sources:Layer[],op:BooleanOperation,w:number,h:number){
- return JSON.stringify([op,w,h,sources.map(l=>[l.id,l.shapeType,l.vectorPath,l.x,l.y,l.scale,l.rotation])]);
+ return JSON.stringify([op,w,h,sources.map(l=>[l.id,l.shapeType,l.cornerRoundness,l.vectorPath,l.x,l.y,l.scale,l.rotation])]);
 }
 export function refreshBooleanResults(project:Project,build:BooleanPathBuilder):Project{
  if(!project.layers.some(l=>l.booleanLink||l.compLayers?.length))return project;

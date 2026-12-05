@@ -52,8 +52,9 @@ export function removeVectorNode(c:VectorContour,index:number):VectorContour{
 export function setContourClosed(c:VectorContour,closed:boolean):VectorContour{
  return closed&&c.nodes.length<3?c:{...c,closed};
 }
-export function primitiveContour(kind:string):VectorContour|undefined{
+export function primitiveContour(kind:string,roundness=24):VectorContour|undefined{
  const w=360,h=360;
+ if(kind==='rounded rectangle'){const r=180*Math.max(0,Math.min(100,Number.isFinite(roundness)?roundness:24))/100;if(r<1e-6)return primitiveContour('rectangle');if(r>=179.999){const k=180*.5522847498307936;return {closed:true,nodes:[{point:{x:180,y:0},in:{x:0,y:-k},out:{x:0,y:k},smooth:true},{point:{x:0,y:180},in:{x:k,y:0},out:{x:-k,y:0},smooth:true},{point:{x:-180,y:0},in:{x:0,y:k},out:{x:0,y:-k},smooth:true},{point:{x:0,y:-180},in:{x:-k,y:0},out:{x:k,y:0},smooth:true}]}}const k=r*.5522847498307936,points=[[-180+r,-180],[180-r,-180],[180,-180+r],[180,180-r],[180-r,180],[-180+r,180],[-180,180-r],[-180,-180+r]],ins=[[0,-k],[0,0],[-0,-k],[0,0],[k,0],[0,0],[0,k],[0,0]],outs=[[0,0],[k,0],[0,0],[0,k],[0,0],[-k,0],[0,0],[0,-k]];ins[0]=[-k,0];return {closed:true,nodes:points.map(([x,y],i)=>({point:{x,y},in:{x:ins[i][0],y:ins[i][1]},out:{x:outs[i][0],y:outs[i][1]},smooth:true}))}}
  if(kind==='rectangle')return {closed:true,nodes:[node(-180,-180),node(180,-180),node(180,180),node(-180,180)]};
  if(kind==='triangle')return {closed:true,nodes:[node(0,-180),node(180,180),node(-180,180)]};
  if(kind==='diamond')return {closed:true,nodes:[node(0,-180),node(180,0),node(0,180),node(-180,0)]};

@@ -5,7 +5,7 @@ type Bridge={postMessage:(data:string)=>void;onmessage:((event:MessageEvent<stri
 const bridge=()=> (window as Window & {FlintVideo?:Bridge}).FlintVideo;
 let busy=false,sequence=0;
 export const nativeVideoAvailable=()=>isAndroidHost()&&!!bridge();
-export async function openNativeVideo(settings:{width:number;height:number;fps:number;count:number;bitrate:number;name:string}){
+export async function openNativeVideo(settings:{width:number;height:number;fps:number;count:number;bitrate:number;name:string;audioSamples?:number}){
  const host=bridge();if(!nativeVideoAvailable()||!host)throw Error('Native Android encoder unavailable');if(busy)throw Error('Native encoder busy');
  busy=true;let active=false;
  const send=(op:string,fields:Record<string,unknown>={},timeout=60000)=>new Promise<Reply>((resolve,reject)=>{
@@ -14,22 +14,21 @@ export async function openNativeVideo(settings:{width:number;height:number;fps:n
   try{host.postMessage(JSON.stringify({id,op,...fields}))}catch(e){clearTimeout(timer);host.onmessage=null;reject(e)}
  });
  const release=()=>{active=false;busy=false;host.onmessage=null};
+ const sendBytes=async(op:string,data:Uint8Array,aborted:()=>boolean)=>{for(let i=0;i<data.length;i+=131072){if(aborted())throw Error('Export cancelled');const bytes=data.subarray(i,i+131072);let binary='';for(let j=0;j<bytes.length;j+=8192)binary+=String.fromCharCode(...bytes.subarray(j,j+8192));await send(op,{data:btoa(binary)})}};
  try{
   const r=await send('begin',settings);active=true;
+  let audioSent=0,audioReady=!settings.audioSamples;
   return {
+   async audio(data:Uint8Array,aborted:()=>boolean){if(!active||audioReady||!data.length||data.length%4||audioSent+data.length/4>(settings.audioSamples??0))throw Error('Invalid PCM stream');await sendBytes('audioChunk',data,aborted);audioSent+=data.length/4},
+   async finishAudio(){if(!active||audioReady||audioSent!==settings.audioSamples)throw Error('Incomplete PCM stream');await send('audioFinish');audioReady=true},
    codec:r.detail||'Android AVC',
    async frame(px:PixelFrame,index:number,aborted:()=>boolean){
-    if(!active||px.width!==settings.width||px.height!==settings.height||px.data.length!==px.width*px.height*4)throw Error('Invalid native export frame');
-    for(let i=0;i<px.data.length;i+=131072){
-     if(aborted())throw Error('Export cancelled');
-     const bytes=px.data.subarray(i,i+131072);let binary='';
-     for(let j=0;j<bytes.length;j+=8192)binary+=String.fromCharCode(...bytes.subarray(j,j+8192));
-     await send('chunk',{data:btoa(binary)});
-    }
+    if(!active||!audioReady||px.width!==settings.width||px.height!==settings.height||px.data.length!==px.width*px.height*4)throw Error('Invalid native export frame');
+    await sendBytes('chunk',px.data,aborted);
     if(aborted())throw Error('Export cancelled');
     await send('frame',{index});
    },
-   async finish(){if(!active)throw Error('Native export closed');try{await send('finish',{},600000);release()}catch(e){throw e}},
+   async finish(){if(!active||!audioReady)throw Error('Native export closed');try{await send('finish',{},600000);release()}catch(e){throw e}},
    async dispose(){if(!active)return;try{await send('abort',{},10000)}catch{}finally{release()}}
   };
  }catch(e){release();throw e}

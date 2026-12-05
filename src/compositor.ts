@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
+import {parseCube} from './cubeLut';
 
 /**
  * Flint GPU compositor.
@@ -64,6 +65,7 @@ export type EffectUniforms = {
   params: THREE.Vector4[];
   colors: THREE.Vector3[];
   key: string;
+  luts?: (string|undefined)[];
 };
 
 export type LayerPass = {
@@ -391,6 +393,7 @@ export class FlintCompositor {
   private compMat: THREE.ShaderMaterial;
   private blitMat: THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
+  private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
   private floatTargets = false;
   private maxTextureSize = 2048;
@@ -521,8 +524,18 @@ export class FlintCompositor {
     this.stats.textureBytes = bytes;
   }
 
+  private lutFor(source:string|undefined){
+    if(!source)return undefined;
+    const cached=this.lutCache.get(source);if(cached){this.lutCache.delete(source);this.lutCache.set(source,cached);return cached}
+    const lut=parseCube(source);if(lut.size*lut.size>this.maxTextureSize)throw new Error('LUT exceeds GPU texture size');
+    const texture=new THREE.DataTexture(lut.rgba,lut.size*lut.size,lut.size,THREE.RGBAFormat,THREE.UnsignedByteType);texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.needsUpdate=true;
+    const entry={texture,size:lut.size,min:new THREE.Vector3(...lut.min as [number,number,number]),max:new THREE.Vector3(...lut.max as [number,number,number])};
+    if(this.lutCache.size>=4){const key=this.lutCache.keys().next().value;if(key!==undefined){this.lutCache.get(key)?.texture.dispose();this.lutCache.delete(key)}}
+    this.lutCache.set(source,entry);return entry;
+  }
   private effectMaterial(fx: EffectUniforms): THREE.ShaderMaterial {
     const sig = fx.key;
+    const lut=fx.types[0]===67?this.lutFor(fx.luts?.[0]):undefined;
     const cached = this.effectMats.get(sig);
     if (cached) {
       cached.uniforms.flintEffectCount.value = fx.count;
@@ -530,6 +543,7 @@ export class FlintCompositor {
       cached.uniforms.flintEffectParams.value = fx.params.slice(0, 16);
       cached.uniforms.flintEffectColors.value = fx.colors.slice(0, 16);
       cached.uniforms.flintFrame.value = fx.frame ?? 0;
+      cached.uniforms.flintLut.value=lut?.texture??null;cached.uniforms.flintLutSize.value=lut?.size??0;cached.uniforms.flintLutMin.value=lut?.min??new THREE.Vector3();cached.uniforms.flintLutMax.value=lut?.max??new THREE.Vector3(1,1,1);
       return cached;
     }
     if (this.effectMats.size > 24) {
@@ -543,6 +557,7 @@ export class FlintCompositor {
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         tInput: { value: null },
+        flintLut:{value:lut?.texture??null},flintLutSize:{value:lut?.size??0},flintLutMin:{value:lut?.min??new THREE.Vector3()},flintLutMax:{value:lut?.max??new THREE.Vector3(1,1,1)},
         flintEffectCount: { value: fx.count },
         flintEffectTypes: { value: fx.types.slice(0, 16) },
         flintEffectParams: { value: fx.params.slice(0, 16) },
@@ -603,6 +618,7 @@ export class FlintCompositor {
     this.lastResult = null;
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
+    for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
     this.compMat.dispose();
     this.blitMat.dispose();
     this.quad.geometry.dispose();
@@ -768,7 +784,7 @@ export class FlintCompositor {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
         const slot: EffectUniforms = {
-          count: 1, frame: fx.frame, key: `${fx.key}:${i}`,
+          count: 1, frame: fx.frame, key: `${fx.key}:${i}`,luts:[fx.luts?.[i]],
           types: [fx.types[i], ...Array(15).fill(0)],
           params: [fx.params[i], ...Array.from({ length: 15 }, () => new THREE.Vector4())],
           colors: [fx.colors[i], ...Array.from({ length: 15 }, () => new THREE.Vector3())],

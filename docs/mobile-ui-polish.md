@@ -33,3 +33,19 @@ read-only; video retiming remains editable in the separate speed curve editor.
 Previous/next/add/remove key controls are explicit. Unit and browser tests
 cover ruler spacing, bounded key moves, shortcut and graph modes. Visual
 review, actual touch tests and latest APK build are pending CI/device checks.
+
+## Effect discovery and inspector navigation
+
+The effect library now searches names, categories, descriptions and parameter
+labels together, offers All/Recent/Favorites collections, and filters by the
+selected layer's supported effect kinds. Locked, absent or incompatible layer
+targets cannot apply effects. Recent ordering follows actual recent use.
+Favorites remain local and the selected layer's effect stack has a direct link.
+Inspector properties are divided into collapsible sections, including separate
+timing, effect stack, keyframes and graph editor sections. Advanced sections
+start collapsed on phones; tablet/desktop preserve expanded controls. A section
+index jumps to and expands the desired properties, with collapse/expand-all
+controls. Existing property controls remain mounted when hidden so local drafts
+survive section navigation. These changes are chrome/workflow changes, not new
+rendering features. Unit and mobile regression tests were added, but compilation,
+visual review and physical-device validation remain pending.

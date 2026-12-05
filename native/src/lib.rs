@@ -1,6 +1,8 @@
 //! Flint's dependency-free native pixel-processing core.
 //! RGBA8, straight alpha, sRGB input/output. No codec or UI dependencies.
 use std::sync::OnceLock;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod codec;
 
 pub const ABI_VERSION: u32 = 1;
 pub const MAX_DIMENSION: u32 = 4096;

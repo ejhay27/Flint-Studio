@@ -2,7 +2,7 @@ use flint_core::codec::{decode_video,decode_audio,encode_video,Format,VideoSpec}
 use std::{fs,io::Write,process::Command,time::{SystemTime,UNIX_EPOCH}};
 #[test]
 fn native_codec_round_trip() {
-    if std::env::var_os("FLINT_CODEC_TEST").is_none(){eprintln!("Set FLINT_CODEC_TEST=1 to require installed FFmpeg");return;}
+    if std::env::var("FLINT_CODEC_TEST").as_deref()!=Ok("1"){eprintln!("Set FLINT_CODEC_TEST=1 to require installed FFmpeg");return;}
     let tmp=std::env::temp_dir().join(format!("flint-codec-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
     fs::create_dir(&tmp).unwrap();
     let raw=tmp.join("input.rgba");let wav=tmp.join("audio.wav");

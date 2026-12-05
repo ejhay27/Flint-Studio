@@ -1,10 +1,9 @@
 /**
- * Minimal, dependency-free WebM (Matroska/EBML) muxer for a single video track.
+ * Minimal, dependency-free WebM (Matroska/EBML) muxer for video and optional Opus audio.
  *
  * Scope: VP8/VP9 video in WebM, written as EBML with known sizes, one Tracks
- * entry and sequential Clusters (one cluster per keyframe). Timestamps are
- * milliseconds, as required by Matroska. Audio tracks are not written by this
- * muxer - callers must not advertise audio for its output.
+ * entry per track and sequential Clusters. Timestamps and segment Duration
+ * are in millisecond ticks. Independently encoded tracks are merged in time order.
  *
  * Reference: Matroska/WebM container specification (EBML element IDs as below).
  */
@@ -151,6 +150,12 @@ export class WebmMuxer {
   private pending: Array<EncodedChunk & { track: number }> = [];
   private clusterStartMs = 0;
   private lastMs = -1;
+  private lastAudioMs = -1;
+  private durationMs = 0;
+  private videoQueue: EncodedChunk[] = [];
+  private audioQueue: EncodedChunk[] = [];
+  private videoHead = 0;
+  private audioHead = 0;
   private chunks = 0;
   private bytes = 0;
   private finished = false;
@@ -172,26 +177,61 @@ export class WebmMuxer {
     this.lastMs = ms;
     this.chunks++;
     this.bytes += chunk.data.byteLength;
-    // Start a new cluster on a keyframe, or when the int16 block offset would
-    // overflow the SimpleBlock relative timestamp field.
-    if (this.pending.length === 0 || (chunk.keyframe && this.pending.length > 0) || ms - this.clusterStartMs > 32767) {
-      this.flushCluster();
-      this.clusterStartMs = ms;
-    }
-    this.pending.push({ ...chunk, timestamp: ms / 1000, track: 1 });
+    this.durationMs = Math.max(this.durationMs, (chunk.timestamp + chunk.duration) * 1000);
+    this.videoQueue.push(chunk);
+    this.drain(false);
   }
 
-  /** Add one encoded Opus packet (requires an audio track on this muxer). */
+  /** Each track must arrive in timestamp order; tracks may arrive independently. */
   addAudioChunk(chunk: EncodedChunk) {
     if (this.finished) throw new Error('WebmMuxer: already finalised');
     if (!this.track.audio) throw new Error('WebmMuxer: no audio track configured');
     const ms = msOf(chunk.timestamp);
+    if (ms < this.lastAudioMs) throw new RangeError('WebmMuxer: audio timestamps must not decrease');
+    this.lastAudioMs = ms;
     this.audioChunks++;
     this.bytes += chunk.data.byteLength;
-    if (this.pending.length === 0) this.clusterStartMs = ms;
-    this.pending.push({ ...chunk, timestamp: ms / 1000, track: 2 });
-    if (this.pending.length > 512) this.flushCluster();
+    this.durationMs = Math.max(this.durationMs, (chunk.timestamp + chunk.duration) * 1000);
+    this.audioQueue.push(chunk);
+    this.drain(false);
   }
+
+  /** Merge the two ordered streams. Do not emit a packet if the other track
+   * could still supply an earlier packet. Release consumed queue references. */
+  private drain(final: boolean) {
+    for (;;) {
+      const video = this.videoQueue[this.videoHead];
+      const audio = this.audioQueue[this.audioHead];
+      if (!video && !audio) break;
+      if (!final && this.track.audio && (!video || !audio)) break;
+      if (video && (!audio || msOf(video.timestamp) <= msOf(audio.timestamp))) {
+        this.appendPacket(video, 1);
+        this.videoHead++;
+      } else if (audio) {
+        this.appendPacket(audio, 2);
+        this.audioHead++;
+      }
+    }
+    if (this.videoHead === this.videoQueue.length || this.videoHead >= 512) {
+      this.videoQueue = this.videoQueue.slice(this.videoHead);
+      this.videoHead = 0;
+    }
+    if (this.audioHead === this.audioQueue.length || this.audioHead >= 512) {
+      this.audioQueue = this.audioQueue.slice(this.audioHead);
+      this.audioHead = 0;
+    }
+  }
+
+  private appendPacket(chunk: EncodedChunk, track: number) {
+    const ms = msOf(chunk.timestamp);
+    if (!this.pending.length || (track === 1 && chunk.keyframe) ||
+        ms - this.clusterStartMs > 32767 || this.pending.length >= 512) {
+      this.flushCluster();
+      this.clusterStartMs = ms;
+    }
+    this.pending.push({ ...chunk, timestamp: ms / 1000, track });
+  }
+
   private audioChunks = 0;
   get audioChunkCount() {
     return this.audioChunks;
@@ -202,8 +242,8 @@ export class WebmMuxer {
     const ordered = [...this.pending].sort((a, b) => msOf(a.timestamp) - msOf(b.timestamp));
     const blocks = ordered.map(c => {
       const rel = new Uint8Array(2);
-      new DataView(rel.buffer).setInt16(0, Math.max(-32768, Math.min(32767, msOf(c.timestamp) - this.clusterStartMs)));
-      const header = new Uint8Array([0x80 | c.track, rel[0], rel[1], c.track === 1 && c.keyframe ? 0x80 : 0x00]);
+      new DataView(rel.buffer).setInt16(0, msOf(c.timestamp) - this.clusterStartMs);
+      const header = new Uint8Array([0x80 | c.track, rel[0], rel[1], c.track === 2 || c.keyframe ? 0x80 : 0x00]);
       return element(ID.SimpleBlock, concat([header, c.data]));
     });
     this.clusters.push(element(ID.Cluster, concat([element(ID.Timecode, uint(this.clusterStartMs, 4)), ...blocks])));
@@ -214,8 +254,8 @@ export class WebmMuxer {
   finalize(): Uint8Array {
     if (this.finished) throw new Error('WebmMuxer: already finalised');
     this.finished = true;
+    this.drain(true);
     this.flushCluster();
-    const durationSec = this.lastMs >= 0 ? (this.lastMs + 1000 / this.track.fps) / 1000 : 0;
     const ebml = element(
       ID.EBML,
       concat([
@@ -234,7 +274,7 @@ export class WebmMuxer {
         element(ID.TimecodeScale, uint(1_000_000, 3)), // 1 ms
         element(ID.MuxingApp, str('Flint Studio')),
         element(ID.WritingApp, str('Flint Studio offline renderer')),
-        element(ID.Duration, float64(durationSec)),
+        element(ID.Duration, float64(this.durationMs)),
       ]),
     );
     const audioEntry = this.track.audio

@@ -8,7 +8,7 @@ export function validBooleanLink(value:unknown):value is BooleanLink{
  return !!b&&BOOLEAN_OPERATIONS.includes(b.operation)&&Array.isArray(b.sourceIds)&&b.sourceIds.length>=2&&b.sourceIds.length<=32&&b.sourceIds.every(id=>typeof id==='string')&&new Set(b.sourceIds).size===b.sourceIds.length&&Array.isArray(b.sourceVisibility)&&b.sourceVisibility.length===b.sourceIds.length&&b.sourceVisibility.every(v=>typeof v==='boolean');
 }
 export function validateBooleanSources(chosen:Layer[]){
- if(chosen.length<2||chosen.length>32||chosen.some(l=>l.kind!=='shape'||l.booleanLink))throw Error('Select 2–32 independent vector shapes.');
+ if(chosen.length<2||chosen.length>32||chosen.some(l=>l.kind!=='shape'||l.booleanLink||l.vectorClosed===false))throw Error('Select 2–32 independent closed vector shapes.');
  if(chosen.some(l=>l.parentId||l.keys.length||l.rotationX||l.rotationY||l.z||l.extrusion||l.beatSync||l.trackAttach?.enabled||l.stabilize?.enabled))throw Error('Live Boolean paths require static, unparented 2D shapes.');
  if(chosen.some(l=>!l.vectorPath&&!['circle','ellipse','rectangle','rounded rectangle','star','triangle','polygon','diamond'].includes(l.shapeType||'ellipse')))throw Error('This primitive is not supported for Boolean paths.');
 }

@@ -1,0 +1,47 @@
+name: Flint Android
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'native/**'
+      - 'scripts/install-native-core.mjs'
+      - 'package*.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flint-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: npm ci
+      - run: npm run test:unit
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --manifest-path native/Cargo.toml --release --locked --lib --target wasm32-unknown-unknown
+      - run: node native/tests/wasm-smoke.mjs native/target/wasm32-unknown-unknown/release/flint_core.wasm
+      - run: node scripts/install-native-core.mjs
+      - run: npm run build
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: gradle -p android --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flint-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

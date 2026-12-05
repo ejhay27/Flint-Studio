@@ -112,6 +112,7 @@ test('mask point gestures commit once, cancel safely, and respect locked layers'
   await boot(page,[masked]);await page.locator('.track-name').first().click();
   await page.getByRole('button',{name:'Properties',exact:true}).click();
   await page.locator('.mask-name').first().click();
+  await page.getByRole('button',{name:'Edit points on canvas',exact:true}).click();
   const canvas=page.locator('.chrome-overlay');
   async function maskDrag(cancel=false){
     const b=(await canvas.boundingBox())!,x=b.x+700/1920*b.width,y=b.y+380/1080*b.height;

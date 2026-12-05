@@ -228,3 +228,28 @@ test('audio context opens real volume/fade controls instead of advertising unsup
   await page.getByRole('button',{name:'Close inspector',exact:true}).tap();
   expect((await save(page)).layers[0]).toMatchObject({volume:.99,fadeIn:5,muted:true});
 });
+
+test('rotation keeps project state and accessible transport across phone and tablet sizes',async({page})=>{
+ await boot(page,390);
+ const original=(await save(page)).layers[0];
+ for(const [width,height,layout] of [[844,390,'tablet'],[800,1100,'tablet'],[1100,800,'tablet'],[390,844,'phone']] as const){
+  await page.setViewportSize({width,height});
+  await expect(page.locator('.app')).toHaveAttribute('data-layout',layout);
+  await expect(page.getByRole('button',{name:'Play',exact:true})).toBeVisible();
+  await expect(page.locator('.timeline-scroll')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ }
+ expect((await save(page)).layers[0]).toMatchObject({id:original.id,start:original.start,duration:original.duration});
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});
+test('lost touch capture restores clip position without committing history',async({page})=>{
+ await boot(page);const clip=page.locator('.clip-block').first();
+ await clip.tap({position:{x:40,y:20}});
+ const b=(await clip.boundingBox())!,cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+40,y:b.y+20,id:1}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:b.x+100,y:b.y+20,id:1}]});
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+ expect((await save(page)).layers[0]).toMatchObject({start:0,duration:90});
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});

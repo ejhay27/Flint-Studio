@@ -10,11 +10,19 @@ import java.util.Arrays;
 
 /** Dependency-free instrumentation smoke test. Run using adb am instrument -w. */
 public final class NativeCodecSmoke extends Instrumentation {
-    @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
+    private Bundle options;
+    @Override public void onCreate(Bundle arguments){super.onCreate(arguments);options=arguments==null?new Bundle():arguments;start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         File video=null,audio=null,combined=null;
         try{
+            if("editor".equals(options.getString("mode"))){
+                String layout=options.getString("layout","phone");
+                if(!"phone".equals(layout)&&!"tablet".equals(layout))throw new AssertionError("Unknown editor test layout");
+                new EditorSmoke(this).run(layout);
+                result.putString("stream","\nPASS: Android editor "+layout+" launch and persistence.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
             File cache=getTargetContext().getCacheDir();
             video=File.createTempFile("flint-test-video-",".mp4",cache);
             audio=File.createTempFile("flint-test-audio-",".mp4",cache);

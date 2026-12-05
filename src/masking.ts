@@ -4,6 +4,8 @@
  * blur and finally multiplied into the layer's rendered pixels.
  */
 
+import { createBrushMask, rasterizeBrush, type BrushMask } from './brushMask';
+
 export type MaskShape = 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'polygon' | 'freehand' | 'bezier' | 'path';
 export type MaskOp = 'add' | 'subtract' | 'intersect' | 'exclude' | 'difference';
 export type MaskType = 'alpha' | 'luminance';
@@ -40,6 +42,7 @@ export type Mask = {
   keys: MaskPathKey[];
   closed: boolean;
   frozen?: boolean;
+  brush?: BrushMask;
 };
 
 export type CornerPin = {
@@ -297,6 +300,9 @@ function scratchCanvas(w: number, h: number): HTMLCanvasElement {
   const c = scratchPool.pop() || document.createElement('canvas');
   if (c.width !== w) c.width = w;
   if (c.height !== h) c.height = h;
+  // Boolean intermediates are pooled with destination-in/out still active.
+  const ctx = c.getContext('2d');
+  if (ctx) { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; }
   return c;
 }
 function releaseCanvas(c: HTMLCanvasElement) {
@@ -368,13 +374,16 @@ export function rasterizeMasks(masks: Mask[], opts: MaskRasterOptions): HTMLCanv
   let first = true;
   for (const mask of active) {
     const { points, closed } = maskPathAt(mask, opts.frame);
-    if (points.length < 2) continue;
+    if (!mask.brush && points.length < 2) continue;
     const layer = scratchCanvas(w, h);
     const lctx = layer.getContext('2d');
     if (!lctx) continue;
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, w, h);
 
+    if (mask.brush) {
+      rasterizeBrush(lctx, mask.brush, opts.width, opts.height, mask.expansion);
+    } else {
     // Build path in composition space then transform about the mask origin.
     const path = buildMaskPath(points, closed);
     const cx = (mask.x || 0) * k, cy = (mask.y || 0) * k;
@@ -409,6 +418,7 @@ export function rasterizeMasks(masks: Mask[], opts: MaskRasterOptions): HTMLCanv
     lctx.restore();
     lctx.setTransform(1, 0, 0, 1, 0, 0);
 
+    }
     const fx = Math.max(0, (mask.featherX || 0) * k);
     const fy = Math.max(0, (mask.featherY || 0) * k);
     if (fx > 0.4 || fy > 0.4) blurAlpha(lctx, w, h, fx * 0.55, fy * 0.55);
@@ -701,11 +711,15 @@ export function cloneMask(mask: Mask): Mask {
     name: `${mask.name} copy`,
     points: mask.points.map(p => ({ ...p })),
     keys: mask.keys.map(k => ({ ...k, points: k.points.map(p => ({ ...p })) })),
+    ...(mask.brush ? { brush: {
+      base: mask.brush.base,
+      strokes: mask.brush.strokes.map(s => ({ ...s, points: s.points.map(p => ({ ...p })) })),
+    } } : {}),
   };
 }
 
 export function resetMask(mask: Mask, width: number, height: number): Mask {
-  const fresh = createMask(mask.shape, width, height);
+  const fresh = mask.brush ? createBrushMask(width, height) : createMask(mask.shape, width, height);
   return { ...fresh, id: mask.id, name: mask.name, mode: mask.mode, type: mask.type, keys: [] };
 }
 

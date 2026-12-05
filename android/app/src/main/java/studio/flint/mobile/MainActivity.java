@@ -113,7 +113,7 @@ public final class MainActivity extends Activity {
         videoBridge=new NativeVideoBridge(this);
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
             WebViewCompat.addWebMessageListener(web,"FlintVideo",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
-                if(mainFrame&&isLocal(origin)&&!destroyed){if(save!=null)reply(reply,"",false,"Document save active");else videoBridge.message(message.getData(),reply);}
+                if(mainFrame&&isLocal(origin)&&!destroyed){if(save!=null){try{MainActivity.reply(reply,new JSONObject(message.getData()).optString("id"),false,"Document save active");}catch(Exception ignored){}}else videoBridge.message(message.getData(),reply);}
             });
             WebViewCompat.addWebMessageListener(web,"FlintFiles",Collections.singleton(ORIGIN),
                 (view,message,origin,mainFrame,reply)->{

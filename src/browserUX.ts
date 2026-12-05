@@ -13,9 +13,12 @@ export function transitionOverlap(from?:Layer,to?:Layer){
 }
 export function preferredTransitionPair(layers:Layer[],selected:string,frame:number){
  const visual=layers.filter(isTransitionClip);
- const pairs=visual.flatMap(from=>visual.filter(to=>transitionOverlap(from,to)>0).map(to=>({from:from.id,to:to.id,start:to.start,selected:from.id===selected?2:to.id===selected?1:0})));
- pairs.sort((a,b)=>b.selected-a.selected||Math.abs(a.start-frame)-Math.abs(b.start-frame));
- const chosen=pairs[0];
+ let chosen:{from:string;to:string;rank:number;distance:number}|undefined;
+ for(const from of visual)for(const to of visual){
+  if(!transitionOverlap(from,to))continue;
+  const rank=from.id===selected?2:to.id===selected?1:0,distance=Math.abs(to.start-frame);
+  if(!chosen||rank>chosen.rank||rank===chosen.rank&&distance<chosen.distance)chosen={from:from.id,to:to.id,rank,distance};
+ }
  if(chosen)return {from:chosen.from,to:chosen.to};
  const from=visual.find(l=>l.id===selected)||visual[0];
  return {from:from?.id||'',to:visual.find(l=>l.id!==from?.id)?.id||''};

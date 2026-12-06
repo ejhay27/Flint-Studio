@@ -475,6 +475,7 @@ export class FlintCompositor {
   private lensMat:THREE.ShaderMaterial;
   private displacementMat:THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
+  private failedShaders=new WeakMap<THREE.Material,string>();
   private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
   private floatTargets = false;
@@ -639,47 +640,31 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     if(this.lutCache.size>=4){const key=this.lutCache.keys().next().value;if(key!==undefined){this.lutCache.get(key)?.texture.dispose();this.lutCache.delete(key)}}
     this.lutCache.set(source,entry);return entry;
   }
-  private effectMaterial(fx: EffectUniforms): THREE.ShaderMaterial {
-    const sig = fx.key;
-    const lut=fx.types[0]===67?this.lutFor(fx.luts?.[0]):undefined;
-    const cached = this.effectMats.get(sig);
-    if (cached) {
-      cached.uniforms.flintEffectCount.value = fx.count;
-      cached.uniforms.flintEffectTypes.value = fx.types.slice(0, 16);
-      cached.uniforms.flintEffectParams.value = fx.params.slice(0, 16);
-      cached.uniforms.flintEffectColors.value = fx.colors.slice(0, 16);
-      cached.uniforms.flintFrame.value = fx.frame ?? 0;
-      cached.uniforms.flintLut.value=lut?.texture??null;cached.uniforms.flintLutSize.value=lut?.size??0;cached.uniforms.flintLutMin.value=lut?.min??new THREE.Vector3();cached.uniforms.flintLutMax.value=lut?.max??new THREE.Vector3(1,1,1);
-      return cached;
+  // All legacy single-slot passes use the same program and uniform layout.
+  // Keep one material and mutate its preallocated vectors; never cache by layer/stack.
+  private effectMaterial(fx: EffectUniforms,index:number): THREE.ShaderMaterial {
+    const sig='single-pass';
+    let mat=this.effectMats.get(sig);
+    if(!mat){
+      mat=new THREE.ShaderMaterial({
+        uniforms:{
+          tInput:{value:null},flintLut:{value:null},flintLutSize:{value:0},flintLutMin:{value:new THREE.Vector3()},flintLutMax:{value:new THREE.Vector3(1,1,1)},
+          flintEffectCount:{value:1},flintEffectTypes:{value:Array(16).fill(0)},
+          flintEffectParams:{value:Array.from({length:16},()=>new THREE.Vector4())},
+          flintEffectColors:{value:Array.from({length:16},()=>new THREE.Vector3())},
+          flintFrame:{value:0},flintTransition:{value:new THREE.Vector4()},flintTransitionColor:{value:new THREE.Vector3()},
+        },vertexShader:QUAD_VERT,fragmentShader:EFFECT_PASS_FRAG,transparent:true,depthTest:false,depthWrite:false,blending:THREE.NoBlending,
+      });
+      this.effectMats.set(sig,mat);
     }
-    if (this.effectMats.size > 24) {
-      const first = this.effectMats.keys().next().value;
-      if (first) {
-        const mat = this.effectMats.get(first);
-        mat?.dispose();
-        this.effectMats.delete(first);
-      }
-    }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        tInput: { value: null },
-        flintLut:{value:lut?.texture??null},flintLutSize:{value:lut?.size??0},flintLutMin:{value:lut?.min??new THREE.Vector3()},flintLutMax:{value:lut?.max??new THREE.Vector3(1,1,1)},
-        flintEffectCount: { value: fx.count },
-        flintEffectTypes: { value: fx.types.slice(0, 16) },
-        flintEffectParams: { value: fx.params.slice(0, 16) },
-        flintEffectColors: { value: fx.colors.slice(0, 16) },
-        flintFrame: { value: fx.frame ?? 0 },
-        flintTransition: { value: new THREE.Vector4(0, 0, 0, 0) },
-        flintTransitionColor: { value: new THREE.Vector3(0, 0, 0) },
-      },
-      vertexShader: QUAD_VERT,
-      fragmentShader: EFFECT_PASS_FRAG,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.NoBlending,
-    });
-    this.effectMats.set(sig, mat);
+    const u=mat.uniforms,lut=fx.types[index]===67?this.lutFor(fx.luts?.[index]):undefined;
+    u.flintEffectTypes.value[0]=fx.types[index];
+    u.flintEffectParams.value[0].copy(fx.params[index]);
+    u.flintEffectColors.value[0].copy(fx.colors[index]);
+    u.flintFrame.value=fx.frame??0;
+    u.flintLut.value=lut?.texture??null;u.flintLutSize.value=lut?.size??0;
+    if(lut){u.flintLutMin.value.copy(lut.min);u.flintLutMax.value.copy(lut.max)}
+    else{u.flintLutMin.value.set(0,0,0);u.flintLutMax.value.set(1,1,1)}
     return mat;
   }
 
@@ -694,7 +679,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
    */
   readPixels(): { data: Uint8Array; width: number; height: number } | null {
     const t = this.lastResult;
-    if (!t) return null;
+    if (!t||this.stats.shaderErrors.length) return null;
     const buffer = new Uint8Array(t.w * t.h * 4);
     try {
       this.renderer.readRenderTargetPixels(t.rt, 0, 0, t.w, t.h, buffer);
@@ -806,7 +791,21 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const prevTarget = r.getRenderTarget();
     this.quad.material = material;
     r.setRenderTarget(target ? target.rt : null);
-    try{r.render(this.quadScene,this.quadCam)}finally{r.setRenderTarget(prevTarget)}
+    const known=this.failedShaders.get(material);
+    const previousHandler=r.debug.onShaderError;
+    const previousCheck=r.debug.checkShaderErrors;
+    try{
+      if(known)throw Error(known);
+      r.debug.checkShaderErrors=true;
+      r.debug.onShaderError=(gl,program,vertex,fragment)=>{
+        const message=('GPU shader compilation failed: '+[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment)].filter(Boolean).join(' ')).slice(0,1200);
+        this.failedShaders.set(material,message);
+      };
+      if(material instanceof THREE.ShaderMaterial)material.uniformsNeedUpdate=true;
+      r.render(this.quadScene,this.quadCam);
+      const failed=this.failedShaders.get(material);if(failed)throw Error(failed);
+    }catch(error){this.lastResult=null;this.stats.shaderErrors.push(error instanceof Error?error.message:String(error));throw error}
+    finally{r.debug.onShaderError=previousHandler;r.debug.checkShaderErrors=previousCheck;r.setRenderTarget(prevTarget)}
     this.stats.passes++;
   }
 
@@ -957,13 +956,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
           this.drawQuad(this.temporalMat,entry.current);
           texture=out.rt.texture;continue;
         }
-        const slot: EffectUniforms = {
-          count: 1, frame: fx.frame, key: `${fx.key}:${i}`,luts:[fx.luts?.[i]],
-          types: [fx.types[i], ...Array(15).fill(0)],
-          params: [fx.params[i], ...Array.from({ length: 15 }, () => new THREE.Vector4())],
-          colors: [fx.colors[i], ...Array.from({ length: 15 }, () => new THREE.Vector3())],
-        };
-        const mat = this.effectMaterial(slot);
+        const mat = this.effectMaterial(fx,i);
         mat.uniforms.tInput.value = texture;
         this.drawQuad(mat, out);
         texture = out.rt.texture;
@@ -1089,9 +1082,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     if (opts.background) r.setClearColor(new THREE.Color(opts.background), 1);
     else r.setClearColor(0x000000, 0);
     r.clear(true, true, true);
-    this.quad.material = this.blitMat;
-    r.render(this.quadScene, this.quadCam);
-    this.stats.passes++;
+    this.drawQuad(this.blitMat,null);
     this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     return true;
   }

@@ -12,3 +12,12 @@
 .audio-eq-bands button[aria-pressed=true]{outline:1px solid #9cc6e5}
 .audio-meter-box small,.audio-eq-box small{font-size:11px;line-height:1.35;opacity:.75}
 @media(pointer:coarse){.audio-monitor-title button,.audio-eq-bands button,.audio-eq-box input[type=range]{min-height:44px}}
+
+.sound-design-inspector{display:grid;gap:8px;min-width:0;margin:8px 0}
+.sound-design-section{border:1px solid #80808040;border-radius:6px;min-width:0}
+.sound-design-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;min-height:34px;text-align:left;padding:6px 8px}
+.sound-design-heading span{font-size:11px;opacity:.75}
+.sound-design-controls{display:grid;gap:8px;padding:8px;min-width:0}
+.sound-design-controls small,.sound-design-inspector>small{font-size:11px;line-height:1.4;opacity:.75}
+.sound-design-controls input[type=range]{width:100%;min-width:0}
+@media(pointer:coarse){.sound-design-heading,.sound-design-controls button,.sound-design-controls input[type=range],.sound-design-inspector .action-grid button{min-height:44px}}

@@ -1,6 +1,6 @@
 /** Offline, deterministic onset detection. No tempo grid or AI inference. */
 export type BeatMode='bass'|'impact'|'combined';
-export type BeatHit={time:number;kind:'bass'|'impact'|'both'};
+export type BeatHit={time:number;kind:'bass'|'impact'|'both';strength?:number};
 export type BeatOptions={mode:BeatMode;sensitivity:number;minGapMs:number};
 export const DEFAULT_BEAT_OPTIONS:BeatOptions={mode:'combined',sensitivity:.55,minGapMs:110};
 type PCM=Pick<AudioBuffer,'sampleRate'|'length'|'numberOfChannels'|'getChannelData'>;
@@ -24,7 +24,9 @@ function onsets(energy:Float32Array,total:Float32Array,dt:number,options:BeatOpt
   const enoughBand=x>=total[i]*ratio;
   const rise=x>Math.max(floor,baseline*relative+floor*.25)&&x>previous*1.08+floor*.12;
   if(armed&&enoughBand&&rise&&t-last>=options.minGapMs/1000){
-   hits.push({time:t,strength:x/Math.max(floor,baseline)});last=t;armed=false;
+   // Measure the local transient against its band's peak, rather than tempo-grid confidence.
+   let peak=x;for(let j=i+1;j<Math.min(energy.length,i+5);j++)peak=Math.max(peak,energy[j]);
+   hits.push({time:t,strength:Math.min(1,peak/Math.max(1e-6,global))});last=t;armed=false;
   }
   if(fast<baseline*1.15+floor*.5||x<floor*.65)armed=true;
   baseline+=(x-baseline)*(x>baseline?.065:.16);
@@ -75,8 +77,8 @@ export function detectBeatHits(buffer:PCM,input?:Partial<BeatOptions>):{hits:Bea
  for(const hit of tagged){
   const last=hits[hits.length-1];
   if(last&&hit.time-last.time<options.minGapMs/1000){
-   if(last.kind!==hit.kind)last.kind='both';
-  }else hits.push({time:hit.time,kind:hit.kind});
+   if(last.kind!==hit.kind)last.kind='both';last.strength=Math.max(last.strength??0,hit.strength);
+  }else hits.push({time:hit.time,kind:hit.kind,strength:hit.strength});
  }
  return {hits,bpm:tempo(b)};
 }

@@ -1,3 +1,4 @@
+import {canonicalFxKeys,fxEase,type FxKey} from './effectCurves';
 import {FINISHING_EFFECTS,finishingVector} from './finishingEffects';
 import {ENERGY_EFFECTS,energyVector} from './energyEffects';
 import {STYLIZATION_EFFECTS,stylizationVector} from './stylizationEffects';
@@ -44,7 +45,7 @@ export const EFFECTS:EffectDefinition[]=[
 ...FINISHING_EFFECTS,
 ];
 export const EFFECT_CATEGORIES=['Blur','Color','Distortion','Motion','Lighting','Optical','Analog','Temporal','Stylization','Texture','Procedural','Perspective','3D','Particles','Keying','Compositing','Utility'];
-export type EffectInstance={uid:string;type:string;enabled:boolean;params:Record<string,number|string>;keys:{frame:number;params:Record<string,number|string>}[]};
+export type EffectInstance={uid:string;type:string;enabled:boolean;params:Record<string,number|string>;keys:FxKey[]};
 export function createEffect(type:string):EffectInstance{const def=EFFECTS.find(e=>e.id===type)!;return{uid:Math.random().toString(36).slice(2,10),type,enabled:true,params:Object.fromEntries(def.params.map(a=>[a.key,a.initial])),keys:[]}}
 export function hexColor(value:unknown):[number,number,number]{const s=String(value||'#00ff00').replace('#','');const n=parseInt(s.length===3?s.split('').map(x=>x+x).join(''):s,16)||0;return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]}
 export function compileEffectStack(){return `uniform sampler2D flintLut; uniform float flintLutSize; uniform vec3 flintLutMin; uniform vec3 flintLutMax; uniform int flintEffectCount; uniform int flintEffectTypes[16]; uniform vec4 flintEffectParams[16]; uniform vec3 flintEffectColors[16]; uniform float flintFrame; uniform vec4 flintTransition; uniform vec3 flintTransitionColor; vec4 flintPremultSample(vec2 uv){vec4 c=texture2D(map,uv);return vec4(c.rgb*c.a,c.a);} ${PROCEDURAL_HELPERS} ${DISTORTION_HELPERS} ${COMPOSITING_HELPERS} vec4 flintApply(vec4 baseColor, vec2 baseUv){vec4 c=baseColor;for(int i=0;i<16;i++){if(i>=flintEffectCount)break;vec4 p=flintEffectParams[i];int t=flintEffectTypes[i];vec2 uv=baseUv;if(t==5){uv.x+=sin((uv.y* p.y+flintFrame*p.z)*6.28318)*p.x;}if(t==6){vec2 d=uv-vec2(.5);float r=length(d);uv+=normalize(d+vec2(.00001))*sin(r*p.y-flintFrame*p.z)*p.x;}if(t==17){uv+=vec2(sin(uv.y*p.y+flintFrame*p.z),cos(uv.x*p.y-flintFrame*p.z))*p.x;}if(t==8){if(p.x<.5)uv.x=abs(uv.x-.5)*2.0;else uv.y=abs(uv.y-.5)*2.0;}if(t==7){float cell=max(2.0,p.x);uv=floor(uv*cell)/cell;}vec4 sampleColor=texture2D(map,uv);if(t==1||t==2||t==3){float r=p.x*(t==3?3.0:1.0);vec4 sum=flintPremultSample(uv)*(t==1?4.0:1.0);
@@ -59,16 +60,16 @@ else {vec4 blurred=vec4(sum.rgb/max(.00001,sum.a),sum.a);c=mix(c,blurred,clamp(p
 
 /** Evaluate each sparse parameter independently. Outside keys, hold endpoints. */
 export function animatedEffectParams(effect:EffectInstance,frame:number):Record<string,number|string>{
-  const output={...effect.params},keys=(Array.isArray(effect.keys)?effect.keys:[]).filter(k=>k&&Number.isFinite(k.frame)&&k.params&&typeof k.params==='object').sort((a,b)=>a.frame-b.frame);
+  const output={...effect.params},keys=canonicalFxKeys(effect.keys);
   frame=Number.isFinite(frame)?frame:0;
   for(const param of new Set([...Object.keys(effect.params),...keys.flatMap(k=>Object.keys(k.params))])){
-    const track=Array.from(new Map(keys.filter(k=>k.params[param]!==undefined).map(k=>[k.frame,k])).values());
+    const track=keys.filter(k=>k.params[param]!==undefined);
     if(!track.length)continue;
     let a=track[0],b=track[track.length-1];
     if(frame<=a.frame)b=a;
     else if(frame>=b.frame)a=b;
     else for(let i=1;i<track.length;i++)if(frame<=track[i].frame){a=track[i-1];b=track[i];break}
-    const av=a.params[param],bv=b.params[param],t=a===b?0:(frame-a.frame)/(b.frame-a.frame);
+    const av=a.params[param],bv=b.params[param],t=a===b?0:fxEase((frame-a.frame)/(b.frame-a.frame),a.curves?.[param]);
     if(typeof av==='number'&&typeof bv==='number')output[param]=av+(bv-av)*t;
     else if(/^#[0-9a-f]{6}$/i.test(String(av))&&/^#[0-9a-f]{6}$/i.test(String(bv))){
       const ac=hexColor(av),bc=hexColor(bv);
@@ -79,10 +80,11 @@ export function animatedEffectParams(effect:EffectInstance,frame:number):Record<
 }
 /** Existing animated parameters auto-key edits; unanimated values remain static. */
 export function editEffectParam(effect:EffectInstance,key:string,value:number|string,frame:number,keyframe=false):EffectInstance{
-  const params={...effect.params,[key]:value};
-  if(!keyframe&&!effect.keys.length)return {...effect,params};
-  const at=effect.keys.find(k=>k.frame===frame);
-  const keys=[...effect.keys.filter(k=>k.frame!==frame),{frame,params:{...at?.params,[key]:value}}].sort((a,b)=>a.frame-b.frame);
+  if(!Number.isFinite(frame)||typeof value==='number'&&!Number.isFinite(value))return effect;
+  const params={...effect.params,[key]:value},track=canonicalFxKeys(effect.keys);
+  if(!keyframe&&!track.some(k=>k.params[key]!==undefined))return {...effect,params};
+  const at=track.find(k=>k.frame===frame);
+  const keys=[...track.filter(k=>k.frame!==frame),{...at,frame,params:{...at?.params,[key]:value}}].sort((a,b)=>a.frame-b.frame);
   return {...effect,params,keys};
 }
 /** Scalar packing shared by preview/export; every declared parameter has a slot. */

@@ -1,6 +1,6 @@
 import type {TransitionDef} from './transitions';
 
-/** Each entry owns a different reveal field; direction reverses the existing role uniform. */
+/** Each entry owns a different reveal field; direction mirrors the reveal field, never the clip role. */
 export const LIBRARY_TRANSITIONS:TransitionDef[]=[
  {id:'chevron-sweep',name:'Chevron Sweep',category:'Geometric',description:'A pointed curtain advances across the cut',shader:39},
  {id:'zigzag-curtain',name:'Zigzag Curtain',category:'Geometric',description:'A triangular serrated edge crosses the frame',shader:40},
@@ -44,7 +44,7 @@ export const LIBRARY_TRANSITIONS:TransitionDef[]=[
  */
 export const LIBRARY_TRANSITION_SHADER=`
 else if(tt>=39&&tt<=71){
- vec2 q=baseUv,d=q-vec2(.5);
+ vec2 q=transitionUV,d=q-vec2(.5);
  float k=clamp(amp,0.0,2.0),f=0.0;
  float a=atan(d.y,d.x),r=length(d);
  if(tt==39){

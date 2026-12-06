@@ -11,9 +11,10 @@ export function previewBackingSize(width:number,height:number,deviceRatio:number
  const effective=Math.min(ratio,cap/Math.max(1,width,height));
  return {ratio:effective,width:Math.max(1,Math.floor(width*effective)),height:Math.max(1,Math.floor(height*effective))};
 }
-export function keepDecodedMedia(kind:string,start:number,duration:number,frame:number,fps:number,active:boolean){
+export function keepDecodedMedia(kind:string,start:number,duration:number,frame:number,fps:number,active:boolean,quality:AdaptiveQuality='Full'){
  if(kind==='audio'||active)return true;
- const margin=Math.max(1,fps*2);
+ // Draft playback retains a smaller window of inactive video decoders.
+ const margin=Math.max(1,fps*(kind==='video'&&quality==='Draft'?1:2));
  return frame>=start-margin&&frame<start+duration+margin;
 }
 
@@ -23,7 +24,7 @@ export function previewCompositionScale(width:number,height:number,quality:strin
  const base=quality==='Draft'?.5:quality==='Half'?.75:1;
  if(!mobile||quality==='Full')return base;
  const cap=quality==='Draft'?960:1280;
- return Math.max(.25,Math.min(base,cap/Math.max(1,width,height)));
+ return Math.min(base,cap/Math.max(1,width,height));
 }
 
 export type AdaptiveQuality='Full'|'Half'|'Draft';
@@ -56,4 +57,9 @@ export function adaptiveStep(state:AdaptiveState,ms:number,fps:number,now:number
   else if(fast>=120&&quality!==limit&&quality!=='Full'){quality=capAdaptiveQuality(quality==='Draft'?'Half':'Full',limit);lastChange=now}
  }
  return {quality,ema,slow:quality===state.quality?slow:0,fast:quality===state.quality?fast:0,lastChange};
+}
+
+/** Count timeline progression, not incidental React/media-ready redraws. */
+export function isNewAdaptiveFrame(previous:number|null,current:number):boolean{
+ return Number.isFinite(current)&&current!==previous;
 }

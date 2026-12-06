@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
 import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
 import {normalizeDof,type DepthOfField} from './cinematic';
 
@@ -123,6 +124,7 @@ export type RenderOptions = {
   background: string | null;
   /** Render into render targets only (no canvas blit); required for export. */
   offscreen?: boolean;
+  temporal?:TemporalTick;
   /** Composition buffer scale (1 = full resolution). */
   scale?: number;
   /** Optional camera lens blur; depth is sampled from each spatial pass. */
@@ -137,6 +139,9 @@ export type CompositorStats = {
   passes: number;
   fusedPreviewPasses:number;
   matteSourceReuses:number;
+  temporalSlots:number;
+  temporalBytes:number;
+  temporalBypasses:number;
   targets: number;
   textureBytes: number;
   spareTargets:number;
@@ -440,6 +445,8 @@ export class FlintCompositor {
   private layerRT: Target | null = null;
   private motionRT: Target | null = null;
   private motionMat: THREE.ShaderMaterial;
+  private temporalMat:THREE.ShaderMaterial;
+  private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
   private tmpRT: Target | null = null;
@@ -464,7 +471,7 @@ export class FlintCompositor {
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
-    fusedPreviewPasses:0,matteSourceReuses:0,
+    fusedPreviewPasses:0,matteSourceReuses:0,temporalSlots:0,temporalBytes:0,temporalBypasses:0,
     targets: 0,
     textureBytes: 0,
     spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
@@ -483,6 +490,8 @@ export class FlintCompositor {
     this.renderer = renderer;
     const mobile=typeof location!=='undefined'&&location.origin==='https://appassets.androidplatform.net';
     this.targetPool=new SpareResourcePool<Target>((mobile?16:32)*1024*1024,8,t=>this.disposeTarget(t));
+    this.history=new TemporalHistory<Target>((mobile?16:32)*1024*1024,(w,h)=>this.makeTarget(w,h,false),t=>this.disposeTarget(t));
+    this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -579,7 +588,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const active=[this.a,this.b,this.layerRT,this.matteRT,this.fxRT,this.tmpRT,this.motionRT,...this.nestedTargets.flat()].filter((t):t is Target=>t!==null);
     this.stats.targets=active.length;this.stats.textureBytes=active.reduce((n,t)=>n+targetBytes(t.w,t.h,t.depth),0);
     this.stats.spareTargets=this.targetPool.size;this.stats.spareTextureBytes=this.targetPool.bytes;
-    this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
+    this.stats.temporalSlots=this.history.size;this.stats.temporalBytes=this.history.bytes;this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
   }
   private ensureSize(w: number, h: number, quality: number, sampleDepth=false) {
     const cap = Math.min(this.maxTextureSize, 4096);
@@ -684,7 +693,9 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     return this.effectMats.size;
   }
 
+  resetTemporal(){this.history.clear();this.updateTargetStats()}
   releaseRenderTargets(){
+    this.history.clear();
     this.disposeTarget(this.a);
     this.disposeTarget(this.b);
     this.disposeTarget(this.motionRT);this.motionRT=null;
@@ -698,7 +709,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
-    this.releaseRenderTargets();this.motionMat.dispose();
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -819,7 +830,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
-    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;
+    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;
+    if(opts.temporal)this.history.begin(opts.temporal);
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
     this.stats.adjustments = 0;
@@ -839,7 +851,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const allObjects = opts.items.flatMap(i => (i.type === 'adjustment' ? [] : i.objects));
     if (!layered) {
       if(++this.directFrames>=60&&(this.a||this.targetPool.size))this.releaseRenderTargets();
-      this.updateTargetStats();
+      if(opts.temporal)this.history.end();this.updateTargetStats();
       this.setVisibility(opts.scene, new Set(allObjects), opts.always);
       const r = this.renderer;
       r.setRenderTarget(null);
@@ -879,11 +891,22 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       fxTarget = this.fxRT!,
       tmpTarget = this.tmpRT!;
 
-    const applyEffects = (input: THREE.Texture, fx: EffectUniforms) => {
+    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string) => {
       let texture = input;
       for (let i = 0; i < Math.min(16, fx.count); i++) {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
+        const type=fx.types[i];
+        if(isTemporalShader(type)){
+          if(!opts.temporal){this.stats.temporalBypasses++;continue}
+          const [hw,hh]=temporalDimensions(tw,th),entry=this.history.get(JSON.stringify([itemId,fx.key,i,type]),hw,hh);
+          if(!entry){this.stats.temporalBypasses++;if(opts.offscreen)throw Error('Temporal FX history budget exceeded. Reduce active temporal effects.');continue}
+          const u=this.temporalMat.uniforms;u.tCurrent.value=texture;u.tPrevious.value=entry.hasPrevious?entry.previous.rt.texture:texture;u.uMode.value=type;u.uParams.value.set(fx.params[i].x,fx.params[i].y);u.uHistory.value=entry.hasPrevious;
+          this.drawQuad(this.temporalMat,out);
+          u.tCurrent.value=type===86||type===87?texture:out.rt.texture;u.tPrevious.value=u.tCurrent.value;u.uHistory.value=false;
+          this.drawQuad(this.temporalMat,entry.current);
+          texture=out.rt.texture;continue;
+        }
         const slot: EffectUniforms = {
           count: 1, frame: fx.frame, key: `${fx.key}:${i}`,luts:[fx.luts?.[i]],
           types: [fx.types[i], ...Array(15).fill(0)],
@@ -918,7 +941,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     for (const item of items) {
       if (item.type === 'adjustment') {
         if (!stackReady(item.effects)) continue;
-        const adjusted = applyEffects(acc.rt.texture, item.effects!);
+        const adjusted = applyEffects(acc.rt.texture, item.effects!,item.id);
         const adjBlend = item.blend || 'normal';
         this.composite(adjusted, acc.rt.texture, {
           adjustment: true,
@@ -965,7 +988,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
-        layerTex = applyEffects(layerTex, itemEffects!);
+        layerTex = applyEffects(layerTex, itemEffects!,item.id);
       }
 
       if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
@@ -1001,6 +1024,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     };
     let acc=renderItems(opts.items,0,[a,b],opts.background);
     if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
+    if(opts.temporal)this.history.end();
     this.updateTargetStats();
     this.lastResult = acc;
     if (opts.offscreen) {

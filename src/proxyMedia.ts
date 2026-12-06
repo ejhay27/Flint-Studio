@@ -6,6 +6,17 @@ export const MAX_PROXY_COUNT=64;
 export type VideoMeta={width:number;height:number;duration:number};
 export type ProxyInfo={mediaId:string;name:string;size:number;sourceSize:number;source:VideoMeta;proxy:VideoMeta;createdAt:number};
 type ProxyRecord=ProxyInfo&{blob:Blob};
+export type ProxyCacheSummary={count:number;bytes:number;projectCount:number;projectBytes:number};
+export function summarizeProxyCache(records:readonly Pick<ProxyInfo,'mediaId'|'size'>[],projectIds:ReadonlySet<string>):ProxyCacheSummary{
+ let count=0,bytes=0,projectCount=0,projectBytes=0;
+ for(const r of records){
+  if(!Number.isSafeInteger(r.size)||r.size<0)continue;
+  count++;bytes+=r.size;
+  if(projectIds.has(r.mediaId)){projectCount++;projectBytes+=r.size}
+ }
+ return {count,bytes,projectCount,projectBytes};
+}
+
 export function validateProxy(source:VideoMeta,proxy:VideoMeta,size:number,sourceSize:number){
  const valid=(m:VideoMeta)=>Number.isSafeInteger(m.width)&&m.width>0&&Number.isSafeInteger(m.height)&&m.height>0&&Number.isFinite(m.duration)&&m.duration>0;
  if(!valid(source)||!valid(proxy))throw Error('Invalid video metadata');
@@ -91,4 +102,29 @@ export async function loadProxyBlob(mediaId:string):Promise<Blob|undefined>{
   tx.oncomplete=()=>resolve((request.result as ProxyRecord|undefined)?.blob);
   tx.onabort=tx.onerror=()=>reject(tx.error||Error('Cannot load proxy'));
  })}finally{database.close()}
+}
+
+/** Explicit project-scoped removal only. Shared IDs may also be used by other projects;
+ * only regenerable proxies are affected, never the originals. A single transaction
+ * prevents partially cleared sets on failure. */
+export async function removeProjectProxies(mediaIds:readonly string[]):Promise<number>{
+ const ids=new Set(mediaIds.filter(id=>typeof id==='string'&&id.length>0&&id.length<=256));
+ if(!ids.size)return 0;
+ const database=await db();
+ const removed:string[]=[];
+ try{await new Promise<void>((resolve,reject)=>{
+  const tx=database.transaction('proxies','readwrite'),store=tx.objectStore('proxies');
+  const request=store.openKeyCursor();
+  request.onsuccess=()=>{
+   const cursor=request.result;if(!cursor)return;
+   if(typeof cursor.primaryKey==='string'&&ids.has(cursor.primaryKey)){
+    removed.push(cursor.primaryKey);store.delete(cursor.primaryKey);
+   }
+   cursor.continue();
+  };
+  tx.oncomplete=()=>resolve();
+  tx.onabort=tx.onerror=()=>reject(tx.error||Error('Cannot clear project proxies'));
+ })}finally{database.close()}
+ if(removed.length&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('flint:proxy-change',{detail:null}));
+ return removed.length;
 }

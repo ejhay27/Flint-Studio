@@ -19,3 +19,25 @@
  .effect-library .effect-favorite,.fx-stack-card .effect-card-head button:not(.effect-card-title){min-width:44px}
  .fx-stack-card .effect-card-head button,.fx-stack-card .effect-param input,.fx-stack-card .effect-param button{min-height:44px}
 }
+
+.fx-curve-editor{grid-column:1/-1;min-width:0;width:100%;margin:6px 0}
+.fx-curve-toggle{width:100%;min-height:32px}
+.fx-curve-body{display:grid;gap:8px;padding:8px;border:1px solid #80808040;border-radius:6px;min-width:0}
+.fx-curve-body>label{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.fx-curve-body select{max-width:100%;min-width:0;min-height:32px}
+.fx-curve-nav,.fx-curve-keys,.fx-color-track{display:flex;gap:4px;flex-wrap:wrap}
+.fx-curve-nav button,.fx-curve-keys button,.fx-color-track button{min-height:30px}
+.fx-curve-keys button[aria-pressed=true]{outline:1px solid currentColor}
+.fx-curve-graph{width:100%;display:block;touch-action:none;overflow:visible;background:#00000018;border-radius:5px;color:inherit}
+.fx-curve-graph text{fill:currentColor;font-size:9px;opacity:.75}
+.fx-curve-grid{stroke:currentColor;opacity:.14;stroke-width:1}
+.fx-curve-playhead{stroke:#f2ac59;stroke-width:1}
+.fx-curve-path{fill:none;stroke:#80b7df;stroke-width:2;stroke-linejoin:round}
+.fx-curve-knob{fill:#80b7df;stroke:#24394c;stroke-width:1.5}
+.fx-curve-point{cursor:grab;touch-action:none}
+.fx-bezier-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.fx-bezier-fields label{display:flex;align-items:center;gap:4px;font-size:11px}
+.fx-bezier-fields input{width:100%;min-width:0}
+.fx-color-track button{display:flex;align-items:center;gap:5px}
+.fx-color-track span{display:block;width:14px;height:14px;border:1px solid #808080}
+@media(pointer:coarse){.fx-curve-nav button,.fx-curve-keys button,.fx-curve-toggle,.fx-curve-body select,.fx-bezier-fields input{min-height:44px}.fx-curve-nav button{min-width:44px}}

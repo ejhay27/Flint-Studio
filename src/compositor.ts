@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {ENERGY_FRAG,isEnergyShader} from './energyEffects';
 import {STYLIZATION_FRAG,isStylizationShader} from './stylizationEffects';
 import {ADVANCED_BLUR_FRAG,isAdvancedBlurShader,blurTapCount} from './advancedBlurEffects';
 import {SPATIAL_FRAG,isSpatialShader,canUseSpatialDepth} from './spatialEffects';
@@ -456,6 +457,7 @@ export class FlintCompositor {
   private spatialMat:THREE.ShaderMaterial;
   private advancedBlurMat:THREE.ShaderMaterial;
   private stylizationMat:THREE.ShaderMaterial;
+  private energyMat:THREE.ShaderMaterial;
   private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
@@ -506,6 +508,7 @@ export class FlintCompositor {
     this.spatialMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uClip:{value:new THREE.Vector2()},uPerspective:{value:true},uMode:{value:108}},vertexShader:QUAD_VERT,fragmentShader:SPATIAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.advancedBlurMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uAspect:{value:1},uMode:{value:115},uTaps:{value:24}},vertexShader:QUAD_VERT,fragmentShader:ADVANCED_BLUR_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.stylizationMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uAspect:{value:1},uTime:{value:0},uMode:{value:123}},vertexShader:QUAD_VERT,fragmentShader:STYLIZATION_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.energyMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uAspect:{value:1},uTime:{value:0},uMode:{value:133}},vertexShader:QUAD_VERT,fragmentShader:ENERGY_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -723,7 +726,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
-    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();this.advancedBlurMat.dispose();this.stylizationMat.dispose();
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();this.advancedBlurMat.dispose();this.stylizationMat.dispose();this.energyMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -914,6 +917,10 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
         const type=fx.types[i];
+        if(isEnergyShader(type)){
+          const u=this.energyMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uTime.value=fx.frame??0;u.uMode.value=type;
+          this.drawQuad(this.energyMat,out);texture=out.rt.texture;continue;
+        }
         if(isStylizationShader(type)){
           const u=this.stylizationMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uTime.value=fx.frame??0;u.uMode.value=type;
           this.drawQuad(this.stylizationMat,out);texture=out.rt.texture;continue;

@@ -3,8 +3,10 @@ import {normalizeBeatOptions,type BeatOptions,type BeatMode} from './beatDetecti
 import type {Layer} from './workspace';
 import {audioGainAt,audioPanAt} from './audio';
 import {waveformWindow} from './audioUX';
+import {placedBeats,type BeatFilter} from './beatSync';
 export function AudioInspector({layer:l,fps,frame,seek,update,onKey,analyze,busy}:{layer:Layer;fps:number;frame:number;seek:(f:number)=>void;update:(p:Partial<Layer>)=>void;onKey:()=>void;analyze:(options:BeatOptions)=>void;busy:boolean}){
- const [options,setOptions]=useState(()=>normalizeBeatOptions(l.beatOptions));
+ const [options,setOptions]=useState(()=>normalizeBeatOptions(l.beatOptions)),[markerFilter,setMarkerFilter]=useState<BeatFilter>('all'),[markerStrength,setMarkerStrength]=useState(0);
+ const markers=placedBeats(l,fps,markerFilter,markerStrength),previousHit=markers.slice().reverse().find(h=>h.frame<frame-1e-6),nextHit=markers.find(h=>h.frame>frame+1e-6);
  const hits=(l.beatHits||[]).filter(h=>{const f=h.time*fps-(l.audioOffset||0);return f>=0&&f<l.duration});
  const local=Math.max(0,Math.min(l.duration-1,frame-l.start)),peaks=waveformWindow(l.peaks||[],l.audioDuration||0,l.audioOffset||0,l.duration,fps);
  const keys=[...(l.audioKeys||[])].sort((a,b)=>a.frame-b.frame);
@@ -43,6 +45,7 @@ export function AudioInspector({layer:l,fps,frame,seek,update,onKey,analyze,busy
    <label className="inline-setting">Minimum gap (ms)<input aria-label="Minimum beat gap" type="number" min="60" max="500" step="10" disabled={busy} value={options.minGapMs} onChange={e=>setOptions(normalizeBeatOptions({...options,minGapMs:Number(e.target.value)}))}/></label>
    <button className="wide-btn auto-beat-action" disabled={busy||l.locked} onClick={()=>analyze(options)}>{busy?'Detecting hits…':'Auto Beat'}</button>
    {!!hits.length&&<div className="auto-beat-legend" aria-label="Detected beat types"><span data-kind="bass">Bass {hits.filter(h=>h.kind==='bass').length}</span><span data-kind="impact">Impact {hits.filter(h=>h.kind==='impact').length}</span><span data-kind="both">Both {hits.filter(h=>h.kind==='both').length}</span></div>}
+   {!!(l.beatHits?.length||l.beats?.length)&&<div className="beat-marker-nav"><label className="inline-setting">Navigate markers<select aria-label="Marker type filter" value={markerFilter} onChange={e=>setMarkerFilter(e.target.value as BeatFilter)}><option value="all">All hits</option><option value="bass">Bass</option><option value="impact">Impact</option><option value="both">Combined</option></select></label><label className="audio-slider"><span>Strength filter <b>{Math.round(markerStrength*100)}%</b></span><input aria-label="Marker strength filter" type="range" min={0} max={1} step={.05} value={markerStrength} onChange={e=>setMarkerStrength(+e.target.value)}/></label><div className="action-grid"><button disabled={!previousHit} onClick={()=>previousHit&&seek(previousHit.frame)}>Previous hit</button><button disabled={!nextHit} onClick={()=>nextHit&&seek(nextHit.frame)}>Next hit</button></div><small>{markers.length} matching hits in trimmed clip</small></div>}
    <button className="wide-btn" disabled={l.locked||busy||!l.beats?.length} onClick={()=>update({beats:[],beatHits:[],bpm:0})}>Clear detected markers</button>
   </div>
  </div>;

@@ -4,14 +4,16 @@ import {VideoFrameProvider} from './mediaFrameProvider';
 import {findAvcConfig} from './mp4Encoding';
 import {decoderDescription,muxMp4,type Mp4Sample} from './mp4Muxer';
 import {sleep} from './offlineExport';
+import {generateNativeProxy,nativeProxyAvailable} from './nativeProxy';
 
 export const PROXY_PRESETS=[360,480,720] as const;
 export type ProxyPreset=typeof PROXY_PRESETS[number];
 export const MAX_GENERATION_SECONDS=60;
+export const MAX_NATIVE_GENERATION_SECONDS=120;
 const MAX_SOURCE_BYTES=256*1024*1024;
 const FPS=30;
 let active:AbortController|null=null;
-export function proxyGenerationAvailable(){return typeof globalThis.VideoEncoder==='function'&&typeof globalThis.VideoFrame==='function'}
+export function proxyGenerationAvailable(){return nativeProxyAvailable()||(typeof globalThis.VideoEncoder==='function'&&typeof globalThis.VideoFrame==='function')}
 export function cancelProxyGeneration(){active?.abort()}
 export function proxyDimensions(width:number,height:number,preset:ProxyPreset){
  if(!PROXY_PRESETS.includes(preset)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<16||height<16)throw Error('Invalid proxy dimensions');
@@ -34,7 +36,7 @@ function ready(video:HTMLVideoElement,signal:AbortSignal):Promise<void>{
 }
 export async function generateProxy(mediaId:string,preset:ProxyPreset,onProgress:(fraction:number)=>void):Promise<ProxyInfo>{
  if(active)throw Error('Another proxy is being generated');
- if(!proxyGenerationAvailable())throw Error('H.264 WebCodecs generation unavailable on this device. Attach a proxy manually.');
+ if(!proxyGenerationAvailable())throw Error('H.264 generation unavailable on this device. Attach a proxy manually.');
  const controller=new AbortController();active=controller;const signal=controller.signal;
  const check=()=>{if(signal.aborted)throw Error('Proxy generation cancelled');if(document.hidden||Number((window as any).flintThermalStatus)>=3)throw Error('Proxy generation stopped for device safety')};
  const interrupt=()=>controller.abort();
@@ -46,6 +48,10 @@ export async function generateProxy(mediaId:string,preset:ProxyPreset,onProgress
  try{
   check();const original=await loadMedia(mediaId);check();
   if(!original||!original.size||original.size>MAX_SOURCE_BYTES)throw Error('Generation supports local originals up to 256 MiB');
+  if(nativeProxyAvailable()){
+   const blob=await generateNativeProxy(original,preset,signal,onProgress);check();onProgress(.95);
+   const result=await attachProxy(mediaId,new File([blob],'native-proxy-'+preset+'p.mp4',{type:'video/mp4'}));onProgress(1);return result;
+  }
   video.muted=true;video.playsInline=true;video.preload='auto';url=URL.createObjectURL(original);const waiting=ready(video,signal);video.src=url;await waiting;check();
   const duration=video.duration;
   if(!Number.isFinite(duration)||duration<=0||duration>MAX_GENERATION_SECONDS)throw Error('Generation supports clips up to 60 seconds');

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {SPATIAL_FRAG,isSpatialShader,canUseSpatialDepth} from './spatialEffects';
 import {LIGHT_WRAP_FRAG,isBackdropWrap} from './compositingEffects';
 import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
 import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
@@ -143,6 +144,8 @@ export type CompositorStats = {
   temporalSlots:number;
   temporalBytes:number;
   temporalBypasses:number;
+  spatialPasses:number;
+  spatialBypasses:number;
   targets: number;
   textureBytes: number;
   spareTargets:number;
@@ -448,6 +451,7 @@ export class FlintCompositor {
   private motionMat: THREE.ShaderMaterial;
   private temporalMat:THREE.ShaderMaterial;
   private lightWrapMat:THREE.ShaderMaterial;
+  private spatialMat:THREE.ShaderMaterial;
   private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
@@ -473,7 +477,7 @@ export class FlintCompositor {
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
-    fusedPreviewPasses:0,matteSourceReuses:0,temporalSlots:0,temporalBytes:0,temporalBypasses:0,
+    fusedPreviewPasses:0,matteSourceReuses:0,temporalSlots:0,temporalBytes:0,temporalBypasses:0,spatialPasses:0,spatialBypasses:0,
     targets: 0,
     textureBytes: 0,
     spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
@@ -495,6 +499,7 @@ export class FlintCompositor {
     this.history=new TemporalHistory<Target>((mobile?16:32)*1024*1024,(w,h)=>this.makeTarget(w,h,false),t=>this.disposeTarget(t));
     this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.lightWrapMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tBackdrop:{value:null},uParams:{value:new THREE.Vector4()}},vertexShader:QUAD_VERT,fragmentShader:LIGHT_WRAP_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.spatialMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uClip:{value:new THREE.Vector2()},uPerspective:{value:true},uMode:{value:108}},vertexShader:QUAD_VERT,fragmentShader:SPATIAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -712,7 +717,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
-    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -833,7 +838,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
-    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;
+    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;this.stats.spatialPasses=0;this.stats.spatialBypasses=0;
     if(opts.temporal)this.history.begin(opts.temporal);
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
@@ -845,6 +850,9 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
 
     const lens=normalizeDof(opts.dof),perspective=opts.camera instanceof THREE.PerspectiveCamera?opts.camera:null;
     const useDof=!!(lens&&lens.blurRadius>0&&perspective&&this.renderer.capabilities.isWebGL2);
+    const depthCamera=opts.camera instanceof THREE.PerspectiveCamera||opts.camera instanceof THREE.OrthographicCamera?opts.camera:null;
+    const hasSpatial=(items:RenderItem[]):boolean=>items.some(item=>!!item.effects?.types.slice(0,item.effects.count).some(isSpatialShader)||(item.type==='group'&&!!item.children&&hasSpatial(item.children)));
+    const useSpatial=!!depthCamera&&this.renderer.capabilities.isWebGL2&&hasSpatial(opts.items);
     const distortion=Math.max(-.5,Math.min(.5,opts.lensDistortion||0));
     const layered =
       Math.abs(distortion)>.0001 || useDof || !!opts.offscreen ||
@@ -879,7 +887,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       if(opts.offscreen){this.stats.shaderErrors.push('Nested group render exceeds 64 MiB accumulation budget. Export at a lower resolution.');return false}
       scale=Math.min(scale,Math.sqrt(budget/(opts.width*opts.height*8*depth))*.99);
     }
-    this.ensureSize(opts.width,opts.height,scale,useDof);
+    this.ensureSize(opts.width,opts.height,scale,useDof||useSpatial);
     const tw=this.a!.w,th=this.a!.h;
     if(this.nestedTargets.some(pair=>pair[0].w!==tw||pair[0].h!==th)){
       this.nestedTargets.forEach(pair=>pair.forEach(t=>this.retireTarget(t)));this.nestedTargets=[];
@@ -894,12 +902,18 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       fxTarget = this.fxRT!,
       tmpTarget = this.tmpRT!;
 
-    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string,backdrop?:THREE.Texture) => {
+    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string,backdrop?:THREE.Texture,depthTexture?:THREE.DepthTexture) => {
       let texture = input;
       for (let i = 0; i < Math.min(16, fx.count); i++) {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
         const type=fx.types[i];
+        if(isSpatialShader(type)){
+          // Original surface depth remains aligned only before image-space effects.
+          if(!depthTexture||!depthCamera||!canUseSpatialDepth({webgl2:this.renderer.capabilities.isWebGL2,camera:true,flattened:false,motionBlurred:false,slot:i})){this.stats.spatialBypasses++;if(opts.offscreen)throw Error('Spatial FX requires a depth-writing layer and must be first in its effect stack.');continue}
+          const u=this.spatialMat.uniforms;u.tInput.value=texture;u.tDepth.value=depthTexture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uClip.value.set(depthCamera.near,depthCamera.far);u.uPerspective.value=depthCamera instanceof THREE.PerspectiveCamera;u.uMode.value=type;
+          this.drawQuad(this.spatialMat,out);texture=out.rt.texture;this.stats.spatialPasses++;continue;
+        }
         if(isBackdropWrap(type)){
           if(!backdrop)continue;
           const u=this.lightWrapMat.uniforms;u.tInput.value=texture;u.tBackdrop.value=backdrop;u.uParams.value.copy(fx.params[i]);
@@ -996,7 +1010,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
-        layerTex = applyEffects(layerTex, itemEffects!,item.id,acc.rt.texture);
+        layerTex = applyEffects(layerTex, itemEffects!,item.id,acc.rt.texture,useSpatial&&!nested&&!blurred?layerRT.rt.depthTexture??undefined:undefined);
       }
 
       if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){

@@ -23,6 +23,11 @@ public final class NativeCodecSmoke extends Instrumentation {
                 result.putString("stream","\nPASS: Android editor "+layout+" launch and persistence.\n");
                 finish(Activity.RESULT_OK,result);return;
             }
+            if("proxy".equals(options.getString("mode"))){
+                runProxySmoke();
+                result.putString("stream","\nPASS: Native proxy dimensions, timing, color and cancellation.\n");
+                finish(Activity.RESULT_OK,result);return;
+            }
             File cache=getTargetContext().getCacheDir();
             video=File.createTempFile("flint-test-video-",".mp4",cache);
             audio=File.createTempFile("flint-test-audio-",".mp4",cache);
@@ -71,4 +76,29 @@ public final class NativeCodecSmoke extends Instrumentation {
             finish(Activity.RESULT_CANCELED,result);
         }finally{for(File file:Arrays.asList(video,audio,combined))if(file!=null)file.delete();}
     }
+    private void runProxySmoke()throws Exception{
+        File cache=getTargetContext().getCacheDir();
+        File original=File.createTempFile("flint-proxy-test-source-",".mp4",cache),proxy=File.createTempFile("flint-proxy-test-output-",".mp4",cache);
+        try{
+            int[] landscape=NativeProxyTranscoder.dimensions(1920,1080,480),portrait=NativeProxyTranscoder.dimensions(1080,1920,480);
+            if(landscape[0]!=852||landscape[1]!=480||portrait[0]!=480||portrait[1]!=852)throw new AssertionError("Incorrect proxy dimensions");
+            try(NativeVideoEncoder e=new NativeVideoEncoder(original,1280,720,24,24,8000000)){
+                byte[] pixels=new byte[1280*720*4];java.util.Random random=new java.util.Random(7);
+                for(int frame=0;frame<24;frame++){
+                    for(int p=0;p<pixels.length;p+=4){int noise=random.nextInt(70);pixels[p]=(byte)(frame<12?180+noise:noise);pixels[p+1]=(byte)noise;pixels[p+2]=(byte)(frame<12?noise:180+noise);pixels[p+3]=(byte)255;}
+                    e.chunk(pixels);e.frame(frame);
+                }
+                e.finish();
+            }
+            boolean cancelled=false;try{NativeProxyTranscoder.transcode(original,proxy,360,()->true,p->{});}catch(java.io.IOException e){cancelled=e.getMessage().contains("cancelled");}
+            if(!cancelled)throw new AssertionError("Cancellation not honored");
+            NativeProxyTranscoder.transcode(original,proxy,360,()->false,p->{});
+            if(proxy.length()<=0||proxy.length()>=original.length())throw new AssertionError("Proxy not smaller");
+            NativeVideoDecoder.Frame early=NativeVideoDecoder.decode(proxy,0,640),late=NativeVideoDecoder.decode(proxy,500000,640);
+            if(early.width!=640||early.height!=360||late.timestampUs<500000||late.timestampUs>600000)throw new AssertionError("Unexpected proxy dimensions or timing");
+            int center=(180*640+320)*4;
+            if((early.rgba[center]&255)<120||(late.rgba[center+2]&255)<120)throw new AssertionError("Proxy colors incorrect");
+        }finally{original.delete();proxy.delete();}
+    }
+
 }

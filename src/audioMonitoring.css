@@ -21,3 +21,8 @@
 .sound-design-controls small,.sound-design-inspector>small{font-size:11px;line-height:1.4;opacity:.75}
 .sound-design-controls input[type=range]{width:100%;min-width:0}
 @media(pointer:coarse){.sound-design-heading,.sound-design-controls button,.sound-design-controls input[type=range],.sound-design-inspector .action-grid button{min-height:44px}}
+
+.beat-sync-controls,.beat-marker-nav{display:grid;gap:8px;border:1px solid #80808040;border-radius:6px;padding:8px;margin:8px 0;min-width:0}
+.beat-sync-controls small,.beat-marker-nav small{font-size:11px;line-height:1.4;opacity:.8}
+.beat-sync-controls input,.beat-marker-nav input,.beat-sync-controls select,.beat-marker-nav select{min-width:0;max-width:100%}
+@media(pointer:coarse){.beat-sync-controls button,.beat-marker-nav button,.beat-sync-controls select,.beat-marker-nav select,.beat-sync-controls input,.beat-marker-nav input{min-height:44px}}

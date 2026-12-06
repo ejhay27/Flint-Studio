@@ -1,4 +1,5 @@
 import React,{useEffect,useRef} from 'react';
+import {SoundDesignInspector} from './SoundDesignInspector';
 import {StereoOutputMeter,EqualizerGraph} from './AudioMonitoring';
 import {AUDIO_BUSES,defaultMix,defaultRack,normalizeRack,normalizeMix,rackPreset,type AudioRack,type AudioBus,type AudioMix} from './audioProduction';
 export function AudioProductionInspector({rack,bus,mix,locked,onRack,onBus,onMix,analyser,stereo,playing,sampleRate}:{rack?:AudioRack;bus?:AudioBus;mix?:AudioMix;locked:boolean;onRack:(p:AudioRack|undefined)=>void;onBus:(p:AudioBus|undefined)=>void;onMix:(p:AudioMix)=>void;analyser:()=>AnalyserNode|undefined;stereo:()=>{left:AnalyserNode;right:AnalyserNode}|undefined;playing:boolean;sampleRate:number}){
@@ -17,8 +18,7 @@ export function AudioProductionInspector({rack,bus,mix,locked,onRack,onBus,onMix
  <label className="inline-setting">Compressor<input type="checkbox" checked={p.compressor} disabled={locked} onChange={e=>patch({compressor:e.target.checked})}/></label>
  {p.compressor&&([['Threshold (dB)','threshold',-60,0,1],['Ratio','ratio',1,20,.1],['Attack (ms)','attack',1,100,1],['Release (ms)','release',20,800,1]] as const).map(([label,k,min,max,step])=><label key={k} className="inline-setting">{label}<input type="number" min={min} max={max} step={step} value={p[k]} disabled={locked} onChange={e=>patch({[k]:+e.target.value})}/></label>)}
  <label className="inline-setting">Output trim (dB)<input type="number" min="-12" max="12" value={p.makeup} disabled={locked} onChange={e=>patch({makeup:+e.target.value})}/></label>
- <label className="inline-setting">Reverb mix<input type="range" min="0" max=".7" step=".01" value={p.reverb} disabled={locked} onChange={e=>patch({reverb:+e.target.value})}/></label>
- <label className="inline-setting">Decay (s)<input type="number" min=".2" max="1.5" step=".1" value={p.decay} disabled={locked} onChange={e=>patch({decay:+e.target.value})}/></label>
+ <SoundDesignInspector rack={p} locked={locked} onChange={patch}/>
  <button className="wide-btn" disabled={locked} onClick={()=>onRack(undefined)}>Remove audio effects</button></>}
  <p className="inspect-hint">Track processing is nondestructive. Volume and pan retain timeline automation. Bus gains affect preview and mixdown. Master peak compression is not a true-peak limiter.</p></div>
 }

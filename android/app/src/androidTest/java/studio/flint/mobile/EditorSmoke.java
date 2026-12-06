@@ -31,7 +31,7 @@ final class EditorSmoke {
             if(web==null){done.countDown();return;}
             web.evaluateJavascript(js,r->{value.set(r);done.countDown();});
         });
-        if(!done.await(10,TimeUnit.SECONDS))throw new AssertionError("WebView evaluation timed out");
+        if(!done.await(10,TimeUnit.SECONDS))throw new AssertionError("WebView evaluation timed out: "+js.substring(0,Math.min(js.length(),180)));
         return value.get();
     }
     private void waitFor(Activity activity,String js,String label)throws Exception{
@@ -69,11 +69,11 @@ final class EditorSmoke {
             }
             // Real image decode and import through the bundled editor's file input.
             // A generated local PNG avoids needing gallery permissions or user data.
-            eval(a,"(function(){var c=document.createElement('canvas');c.width=64;c.height=64;var g=c.getContext('2d');g.fillStyle='#df4828';g.fillRect(0,0,64,64);c.toBlob(function(blob){var input=document.querySelector('input[type=file][multiple]');var dt=new DataTransfer();dt.items.add(new File([blob],'alpha-image.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));},'image/png');})()");
+            eval(a,"(function(){var c=document.createElement('canvas');c.width=64;c.height=64;var g=c.getContext('2d');g.fillStyle='#df4828';g.fillRect(0,0,64,64);c.toBlob(function(blob){var input=document.getElementById('timelineMediaImport');var dt=new DataTransfer();dt.items.add(new File([blob],'alpha-image.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));},'image/png');})()");
             int layerCount="phone".equals(expectedLayout)?2:1;
             waitFor(a,"document.querySelectorAll('.clip-block').length==="+layerCount,"local PNG imported");
             waitFor(a,"!!Array.from(document.querySelectorAll('.track-title')).find(e=>e.textContent==='alpha-image.png')","image layer visible in timeline");
-            eval(a,"(function(){var input=document.querySelector('input[type=file][multiple]');var dt=new DataTransfer();dt.items.add(new File(['not an image'],'broken.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+            eval(a,"(function(){var input=document.getElementById('timelineMediaImport');var dt=new DataTransfer();dt.items.add(new File(['not an image'],'broken.png',{type:'image/png'}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
             waitFor(a,"document.body.textContent.includes('Could not import broken.png')","corrupt image rejected");
             if(!"true".equals(eval(a,"document.querySelectorAll('.clip-block').length==="+layerCount)))throw new AssertionError("Invalid image became a layer");
             waitFor(a,"!!document.querySelector('[aria-label=\"Back to projects\"]:not(:disabled)')","home action ready");

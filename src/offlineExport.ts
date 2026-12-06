@@ -28,6 +28,9 @@ export type OfflineExportOptions = {
   queueDepth?: () => number;
   /** Maximum queued frames before waiting (default 4). */
   maxQueue?: number;
+  /** Maximum uninterrupted encoder queue stall before failing. */
+  queueTimeoutMs?: number;
+  checkError?: () => void;
   /** Keyframe interval in seconds (default 2). */
   keyframeIntervalSec?: number;
   /** Cooperative cancellation flag. */
@@ -59,13 +62,12 @@ export const timestampUsAt = (index: number, exportFps: number) => Math.round((i
 export async function runOfflineExport(opts: OfflineExportOptions): Promise<OfflineExportResult> {
   const {
     startFrame, frameCount, compFps, exportFps, awaitMedia, render, encode,
-    queueDepth, maxQueue = 4, keyframeIntervalSec = 2, signal, flush, onProgress,
+    queueDepth, maxQueue = 4, queueTimeoutMs=30000, checkError, keyframeIntervalSec = 2, signal, flush, onProgress,
   } = opts;
-  if (!(frameCount > 0)) throw new Error('Offline export needs at least one frame');
-  if (!(exportFps > 0) || !(compFps > 0)) throw new Error('Invalid frame rate for offline export');
+  if (!Number.isSafeInteger(frameCount)||!(frameCount > 0)||!Number.isFinite(startFrame)||startFrame<0) throw new Error('Offline export needs at least one frame');
+  if (!Number.isFinite(exportFps)||!Number.isFinite(compFps)||!(exportFps > 0) || !(compFps > 0)||!Number.isSafeInteger(maxQueue)||maxQueue<1||!Number.isFinite(queueTimeoutMs)||queueTimeoutMs<=0||!Number.isFinite(keyframeIntervalSec)||keyframeIntervalSec<=0) throw new Error('Invalid frame rate for offline export');
   const now = opts.now || (() => Date.now());
   const t0 = now();
-  const durationUs = Math.round(1_000_000 / exportFps);
   const keyEvery = Math.max(1, Math.round(keyframeIntervalSec * exportFps));
   const timestampsUs: number[] = [];
   const compFrames: number[] = [];
@@ -79,20 +81,29 @@ export async function runOfflineExport(opts: OfflineExportOptions): Promise<Offl
       cancelled = true;
       break;
     }
+    checkError?.();
+    const queueStart=Date.now();
     while (queueDepth && queueDepth() >= maxQueue) {
+      checkError?.();
+      if(Date.now()-queueStart>=queueTimeoutMs)throw Error('Video encoder queue stopped progressing. Try a lower export resolution or another codec.');
       backpressureWaits++;
       if (signal?.aborted) { cancelled = true; break; }
       await sleep(1);
     }
-    if (cancelled) break;
+    if (cancelled||signal?.aborted){cancelled=true;break}
+    checkError?.();
     const compFrame = compFrameAt(startFrame, i, compFps, exportFps);
     if (awaitMedia) {
       await awaitMedia(compFrame, i);
       mediaWaits++;
     }
+    if(signal?.aborted){cancelled=true;break}
+    checkError?.();
     const frame = await render(compFrame, i);
     try {
-      const timestampUs = timestampUsAt(i, exportFps);
+      if(signal?.aborted){cancelled=true;break}
+      checkError?.();
+      const timestampUs = timestampUsAt(i, exportFps),durationUs=timestampUsAt(i+1,exportFps)-timestampUs;
       await encode(frame, { timestampUs, durationUs, keyframe: i % keyEvery === 0, index: i });
       timestampsUs.push(timestampUs);
       compFrames.push(compFrame);
@@ -103,7 +114,8 @@ export async function runOfflineExport(opts: OfflineExportOptions): Promise<Offl
     }
     onProgress?.({ index: i, done: framesEncoded, total: frameCount, elapsedMs: now() - t0, compFrame });
   }
-  if (!cancelled && flush) await flush();
+  if(signal?.aborted)cancelled=true;
+  if (!cancelled && flush){checkError?.();await flush();checkError?.();if(signal?.aborted)cancelled=true}
   return { framesEncoded, cancelled, elapsedMs: now() - t0, timestampsUs, compFrames, mediaWaits, backpressureWaits };
 }
 
@@ -208,7 +220,9 @@ export async function encodeOpusPcm(opts: {
     for (let pos = startSample; pos < endSample; pos += OPUS_FRAME_SAMPLES) {
       if (opts.signal?.aborted) { cancelled = true; break; }
       if (encoderError) throw encoderError;
+      const queueStart=Date.now();
       while ((encoder.encodeQueueSize ?? 0) >= maxQueue) {
+        if(Date.now()-queueStart>=30000)throw Error('Audio encoder queue stopped progressing');
         if (encoderError) throw encoderError;
         await sleep(1);
         if (opts.signal?.aborted) { cancelled = true; break; }

@@ -449,6 +449,7 @@ export class FlintCompositor {
   private linear = true;
   private floatTargets = false;
   private maxTextureSize = 2048;
+  private directFrames=0;
 
   stats: CompositorStats = {
     mode: 'direct',
@@ -666,10 +667,10 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     return this.effectMats.size;
   }
 
-  dispose() {
+  releaseRenderTargets(){
     this.disposeTarget(this.a);
     this.disposeTarget(this.b);
-    this.disposeTarget(this.motionRT);this.motionRT=null;this.motionMat.dispose();
+    this.disposeTarget(this.motionRT);this.motionRT=null;
     this.disposeTarget(this.layerRT);
     this.disposeTarget(this.matteRT);
     this.disposeTarget(this.fxRT);
@@ -677,6 +678,10 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
     this.a = this.b = this.layerRT = this.matteRT = this.fxRT = this.tmpRT = null;
     this.lastResult = null;
+    this.stats.targets=0;this.stats.textureBytes=0;
+  }
+  dispose() {
+    this.releaseRenderTargets();this.motionMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -753,8 +758,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const prevTarget = r.getRenderTarget();
     this.quad.material = material;
     r.setRenderTarget(target ? target.rt : null);
-    r.render(this.quadScene, this.quadCam);
-    r.setRenderTarget(prevTarget);
+    try{r.render(this.quadScene,this.quadCam)}finally{r.setRenderTarget(prevTarget)}
     this.stats.passes++;
   }
 
@@ -816,6 +820,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
 
     const allObjects = opts.items.flatMap(i => (i.type === 'adjustment' ? [] : i.objects));
     if (!layered) {
+      if(++this.directFrames>=60&&this.a)this.releaseRenderTargets();
       this.setVisibility(opts.scene, new Set(allObjects), opts.always);
       const r = this.renderer;
       r.setRenderTarget(null);
@@ -828,6 +833,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       return false;
     }
 
+    this.directFrames=0;
+    if(opts.offscreen&&Math.max(opts.width,opts.height)>Math.min(this.maxTextureSize,4096)){this.stats.shaderErrors.push('Requested export exceeds the GPU texture limit. Choose a lower resolution.');return false}
     const depthOf=(items:RenderItem[]):number=>items.reduce((d,i)=>Math.max(d,i.type==='group'&&i.children?.length?1+depthOf(i.children):0),0);
     const depth=depthOf(opts.items);
     const budget=64*1024*1024;
@@ -961,6 +968,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     };
     let acc=renderItems(opts.items,0,[a,b],opts.background);
     if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
+    if(this.motionRT){this.stats.targets++;this.stats.textureBytes+=this.motionRT.w*this.motionRT.h*4}
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

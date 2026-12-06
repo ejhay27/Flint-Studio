@@ -9,7 +9,8 @@ test('effect defaults have finite scalar shader parameters',()=>{
 test('amount and mirror packing use the declared keys',()=>{
   for(const type of ['film-grain','hue-shift','turbulence','mirror']){
     const e=createEffect(type);e.params[type==='mirror'?'axis':'amount']=.32;
-    assert.equal(effectVector(e,0)[0],.32);
+    const def=EFFECTS.find(d=>d.id===type),param=def.params.find(p=>p.key===(type==='mirror'?'axis':'amount'));
+    assert.equal(effectVector(e,0)[0],Math.min(param.max,Math.max(param.min,.32)));
   }
 });
 test('numeric curves hold both endpoints and interpolate inside',()=>{

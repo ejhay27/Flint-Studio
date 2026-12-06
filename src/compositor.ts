@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {FxProfiler,type FxPassProfile} from './fxProfiling';
 import {FINISHING_FRAG,isFinishingShader} from './finishingEffects';
 import {ENERGY_FRAG,isEnergyShader} from './energyEffects';
 import {STYLIZATION_FRAG,isStylizationShader} from './stylizationEffects';
@@ -131,6 +132,7 @@ export type RenderOptions = {
   background: string | null;
   /** Render into render targets only (no canvas blit); required for export. */
   offscreen?: boolean;
+  profileEffects?:boolean;
   temporal?:TemporalTick;
   /** Composition buffer scale (1 = full resolution). */
   scale?: number;
@@ -165,6 +167,7 @@ export type CompositorStats = {
   adjustments: number;
   maskTextures: number;
   frameMs: number;
+  fxProfile:FxPassProfile[];
   shaderErrors: string[];
   maxTextureSize: number;
   floatTargets: boolean;
@@ -487,6 +490,7 @@ export class FlintCompositor {
   private directFrames=0;
   private targetPool:SpareResourcePool<Target>;
   private mobile:boolean;
+  private fxProfiler=new FxProfiler();
 
   stats: CompositorStats = {
     mode: 'direct',
@@ -498,7 +502,7 @@ export class FlintCompositor {
     layers: 0,
     adjustments: 0,
     maskTextures: 0,
-    frameMs: 0,
+    frameMs: 0,fxProfile:[],
     shaderErrors: [],
     maxTextureSize: 2048,
     floatTargets: false,
@@ -853,6 +857,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
+    this.stats.fxProfile=[];this.fxProfiler.begin();
     this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;this.stats.spatialPasses=0;this.stats.spatialBypasses=0;
     if(opts.temporal)this.history.begin(opts.temporal);
     this.stats.maskTextures = 0;
@@ -935,7 +940,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       for (let i = 0; i < Math.min(16, fx.count); i++) {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
-        const type=fx.types[i];
+        const type=fx.types[i],profile=!!opts.profileEffects,started=profile?performance.now():0,passesBefore=this.stats.passes;
+        try{
         if(isFinishingShader(type)){
           const u=this.finishingMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uMode.value=type;
           this.drawQuad(this.finishingMat,out);texture=out.rt.texture;continue;
@@ -977,6 +983,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
         mat.uniforms.tInput.value = texture;
         this.drawQuad(mat, out);
         texture = out.rt.texture;
+        }finally{if(profile)this.fxProfiler.record(type,this.stats.passes-passesBefore,performance.now()-started,tw,th,Math.min(tw/opts.width,th/opts.height),!!opts.offscreen)}
       }
       return texture;
     };
@@ -1087,6 +1094,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     if(opts.temporal)this.history.end();
     if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
     this.updateTargetStats();
+    this.stats.fxProfile=this.fxProfiler.snapshot();
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

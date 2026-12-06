@@ -27,15 +27,15 @@ test('all 150 effect definitions render through WebGL and shared uniforms update
    params[0].set(...effectVector(fx,1));types[0]=def.shader;const color=def.params.find((p:any)=>p.type==='color');if(color)colors[0].set(...hexColor(fx.params[color.key]));
    return {count:1,types,params,colors,key:'audit:'+fx.type,frame:1};
   };
-  const render=(fx:any,revision:string,frame:number,backdrop=false)=>{
+  const render=(fx:any,revision:string,frame:number,backdrop=false,offscreen=true)=>{
    const items:any[]=[...(backdrop?[{type:'layer',id:'background',objects:[bg]}]:[]),{type:'layer',id:'subject',objects:[mesh],effects:fx}];
-   const ok=comp.render({scene,camera,items,width:W,height:H,background:null,offscreen:true,temporal:{frame,step:1,revision,session:'export'}});
+   const ok=comp.render({scene,camera,items,width:W,height:H,background:null,offscreen,scale:1,profileEffects:true,temporal:{frame,step:1,revision,session:offscreen?'export':'preview'}});
    if(!ok||comp.stats.shaderErrors.length)throw Error(comp.stats.shaderErrors.join('; ')||'render did not complete');
    const out=comp.readPixels();if(!out||out.data.length!==W*H*4)throw Error('readback unavailable');
    const gl=renderer.getContext(),err=gl.getError();if(err!==gl.NO_ERROR)throw Error('WebGL error '+err);
    return out.data;
   };
-  const failures:{id:string;error:string}[]=[],unchanged:string[]=[];
+  const failures:{id:string;error:string}[]=[],unchanged:string[]=[],parity:string[]=[];
   const diff=(a:Uint8Array,b:Uint8Array)=>a.some((n,i)=>Math.abs(n-b[i])>2);
   let sharedMaterials=0;
   try{
@@ -46,6 +46,7 @@ test('all 150 effect definitions render through WebGL and shared uniforms update
      const wrap=d.shader===105;mesh.position.x=-.15;render(pack(d),d.id,0,wrap);
      mesh.position.x=.15;const out=render(pack(d),d.id,1,wrap);
      if(!diff(out,wrap?bgBase:base))unchanged.push(d.id);
+     if(!comp.stats.fxProfile.some(p=>p.shader===d.shader&&p.passes>0))throw Error('Effect pass was not profiled');
      if(!out.some((n,i)=>i%4===3&&n>0)&&![101,111].includes(d.shader))throw Error('unexpected completely transparent output');
     }catch(e){failures.push({id:d.id,error:String(e)});comp.resetTemporal();}
    }
@@ -54,8 +55,11 @@ test('all 150 effect definitions render through WebGL and shared uniforms update
    const dark=render(pack(brightness,{brightness:-.4}),'dark',0);
    const light=render(pack(brightness,{brightness:.4}),'light',0);
    if(!diff(dark,light))failures.push({id:'shared-uniforms',error:'different brightness uniforms produced identical pixels'});
+   for(const id of ['brightness-contrast','directional-blur','watercolor-wash','lightning-arc','depth-fog','local-contrast']){
+    try{const d=EFFECTS.find(e=>e.id===id)!;const a=render(pack(d),'parity:'+id,1,false,true),b=render(pack(d),'parity:'+id,1,false,false);if(diff(a,b))throw Error('Full-resolution preview/export pixels differ');parity.push(id)}catch(e){failures.push({id:'parity:'+id,error:String(e)})}
+   }
    sharedMaterials=comp.effectMaterialCount;
-   return {count:EFFECTS.length,failures,unchanged,sharedMaterials};
+   return {count:EFFECTS.length,failures,unchanged,sharedMaterials,parity};
   }finally{comp.dispose();geometry.dispose();material.dispose();texture.dispose();bgGeo.dispose();bgMat.dispose();renderer.dispose();}
  };
  `},bundle:true,platform:'browser',format:'iife',write:false});
@@ -67,6 +71,7 @@ test('all 150 effect definitions render through WebGL and shared uniforms update
  expect(result.count).toBe(150);
  expect(result.failures).toEqual([]);
  expect(result.sharedMaterials).toBeLessThanOrEqual(1);
+ expect(result.parity).toHaveLength(6);
  // A default may legitimately be a no-op on this particular sample (e.g. LUT without a file).
  // Report those separately rather than treating registry existence as visual validation.
 });

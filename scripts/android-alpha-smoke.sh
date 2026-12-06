@@ -30,3 +30,5 @@ adb shell wm density 320
 run_test tablet 'PASS: Android editor tablet launch and persistence.' -e mode editor -e layout tablet
 adb shell am force-stop studio.flint.mobile
 run_test codecs 'PASS: Native AVC/AAC encoding, remux, source frame timing and colors.'
+adb shell am force-stop studio.flint.mobile
+run_test proxy 'PASS: Native proxy dimensions, timing, color and cancellation.' -e mode proxy

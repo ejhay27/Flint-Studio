@@ -1,3 +1,4 @@
+import {TEMPORAL_EFFECTS,temporalVector} from './temporalEffects';
 import {OPTICAL_ANALOG_EFFECTS,opticalAnalogVector,OPTICAL_ANALOG_SHADER} from './opticalAnalogEffects';
 import {PROCEDURAL_EFFECTS,proceduralVector,PROCEDURAL_HELPERS,PROCEDURAL_SHADER} from './proceduralEffects';
 import {LIBRARY_EFFECTS,libraryEffectVector,LIBRARY_EFFECT_SHADER} from './effectLibrary';
@@ -26,8 +27,9 @@ export const EFFECTS:EffectDefinition[]=[
 ...LIBRARY_EFFECTS,
 ...PROCEDURAL_EFFECTS,
 ...OPTICAL_ANALOG_EFFECTS,
+...TEMPORAL_EFFECTS,
 ];
-export const EFFECT_CATEGORIES=['Blur','Color','Distortion','Motion','Lighting','Optical','Analog','Stylization','Texture','Procedural','Perspective','3D','Particles','Keying','Compositing','Utility'];
+export const EFFECT_CATEGORIES=['Blur','Color','Distortion','Motion','Lighting','Optical','Analog','Temporal','Stylization','Texture','Procedural','Perspective','3D','Particles','Keying','Compositing','Utility'];
 export type EffectInstance={uid:string;type:string;enabled:boolean;params:Record<string,number|string>;keys:{frame:number;params:Record<string,number|string>}[]};
 export function createEffect(type:string):EffectInstance{const def=EFFECTS.find(e=>e.id===type)!;return{uid:Math.random().toString(36).slice(2,10),type,enabled:true,params:Object.fromEntries(def.params.map(a=>[a.key,a.initial])),keys:[]}}
 export function hexColor(value:unknown):[number,number,number]{const s=String(value||'#00ff00').replace('#','');const n=parseInt(s.length===3?s.split('').map(x=>x+x).join(''):s,16)||0;return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]}
@@ -71,6 +73,7 @@ export function editEffectParam(effect:EffectInstance,key:string,value:number|st
 /** Scalar packing shared by preview/export; every declared parameter has a slot. */
 export function effectVector(effect:EffectInstance,frame:number):[number,number,number,number]{
   const v=animatedEffectParams(effect,frame),n=(key:string,fallback=0)=>Number(v[key]??fallback);
+  const temporal=temporalVector(effect,v);if(temporal)return temporal;
   const optical=opticalAnalogVector(effect,v);if(optical)return optical;
   const procedural=proceduralVector(effect,v);if(procedural)return procedural;
   const library=libraryEffectVector(effect,v);if(library)return library;

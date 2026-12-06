@@ -32,3 +32,26 @@ test('intensity interpolation clamps values and handles duplicate and fractional
  assert.equal(transitionIntensityAt({...t,keys:[{frame:0,intensity:0},{frame:.5,intensity:1},{frame:.5,intensity:2}]},.25),1);
  assert.equal(transitionIntensityAt({...t,keys:[],intensity:99},0),2);
 });
+
+test('invalid frame and duration inputs never emit non-finite transition values',()=>{
+ for(const bad of [NaN,Infinity,-Infinity]){
+  assert.equal(transitionProgressAt(t,bad,x=>x),0);
+  assert.equal(transitionProgressAt({...t,start:bad},20,x=>x),0);
+  assert.equal(transitionProgressAt({...t,duration:bad},20,x=>x),0);
+  assert.equal(transitionIntensityAt(t,bad),1);
+ }
+ assert.equal(transitionProgressAt({...t,duration:0},20,x=>x),0);
+ assert.equal(transitionProgressAt(t,24.5,()=>NaN),.5);
+});
+test('intensity key values are bounded before interpolation',()=>{
+ const keys=[{frame:20,intensity:-Number.MAX_VALUE},{frame:30,intensity:Number.MAX_VALUE}];
+ assert.equal(transitionIntensityAt({...t,keys},25),1);
+ assert.equal(transitionIntensityAt({...t,keys},20),0);
+ assert.equal(transitionIntensityAt({...t,keys},30),2);
+});
+test('invalid clip and transition durations do not resolve as renderable transitions',()=>{
+ for(const duration of [0,-1,NaN,Infinity]){
+  assert.equal(resolveTransition({...t,duration},clips),null);
+  assert.equal(resolveTransition(t,[clips[0],{...clips[1],duration}]),null);
+ }
+});

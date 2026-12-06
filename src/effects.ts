@@ -1,3 +1,4 @@
+import {SPATIAL_EFFECTS,spatialVector} from './spatialEffects';
 import {COMPOSITING_EFFECTS,compositingVector,COMPOSITING_HELPERS,COMPOSITING_SHADER} from './compositingEffects';
 import {DISTORTION_EFFECTS,distortionVector,DISTORTION_HELPERS,DISTORTION_SHADER} from './distortionEffects';
 import {TEMPORAL_EFFECTS,temporalVector} from './temporalEffects';
@@ -32,6 +33,7 @@ export const EFFECTS:EffectDefinition[]=[
 ...TEMPORAL_EFFECTS,
 ...DISTORTION_EFFECTS,
 ...COMPOSITING_EFFECTS,
+...SPATIAL_EFFECTS,
 ];
 export const EFFECT_CATEGORIES=['Blur','Color','Distortion','Motion','Lighting','Optical','Analog','Temporal','Stylization','Texture','Procedural','Perspective','3D','Particles','Keying','Compositing','Utility'];
 export type EffectInstance={uid:string;type:string;enabled:boolean;params:Record<string,number|string>;keys:{frame:number;params:Record<string,number|string>}[]};
@@ -77,6 +79,7 @@ export function editEffectParam(effect:EffectInstance,key:string,value:number|st
 /** Scalar packing shared by preview/export; every declared parameter has a slot. */
 export function effectVector(effect:EffectInstance,frame:number):[number,number,number,number]{
   const v=animatedEffectParams(effect,frame),n=(key:string,fallback=0)=>Number(v[key]??fallback);
+  const spatial=spatialVector(effect,v);if(spatial)return spatial;
   const composite=compositingVector(effect,v);if(composite)return composite;
   const distortion=distortionVector(effect,v);if(distortion)return distortion;
   const temporal=temporalVector(effect,v);if(temporal)return temporal;

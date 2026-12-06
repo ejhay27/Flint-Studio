@@ -59,9 +59,10 @@ else {vec4 blurred=vec4(sum.rgb/max(.00001,sum.a),sum.a);c=mix(c,blurred,clamp(p
 
 /** Evaluate each sparse parameter independently. Outside keys, hold endpoints. */
 export function animatedEffectParams(effect:EffectInstance,frame:number):Record<string,number|string>{
-  const output={...effect.params},keys=effect.keys.filter(k=>Number.isFinite(k.frame)).sort((a,b)=>a.frame-b.frame);
+  const output={...effect.params},keys=(Array.isArray(effect.keys)?effect.keys:[]).filter(k=>k&&Number.isFinite(k.frame)&&k.params&&typeof k.params==='object').sort((a,b)=>a.frame-b.frame);
+  frame=Number.isFinite(frame)?frame:0;
   for(const param of new Set([...Object.keys(effect.params),...keys.flatMap(k=>Object.keys(k.params))])){
-    const track=keys.filter(k=>k.params[param]!==undefined);
+    const track=Array.from(new Map(keys.filter(k=>k.params[param]!==undefined).map(k=>[k.frame,k])).values());
     if(!track.length)continue;
     let a=track[0],b=track[track.length-1];
     if(frame<=a.frame)b=a;
@@ -86,7 +87,12 @@ export function editEffectParam(effect:EffectInstance,key:string,value:number|st
 }
 /** Scalar packing shared by preview/export; every declared parameter has a slot. */
 export function effectVector(effect:EffectInstance,frame:number):[number,number,number,number]{
-  const v=animatedEffectParams(effect,frame),n=(key:string,fallback=0)=>Number(v[key]??fallback);
+  const v=animatedEffectParams(effect,frame),def=EFFECTS.find(d=>d.id===effect.type);
+  const n=(key:string,fallback=0)=>{
+    const spec=def?.params.find(p=>p.key===key),raw=v[key];
+    const value=typeof raw==='number'&&Number.isFinite(raw)?raw:typeof spec?.initial==='number'?spec.initial:fallback;
+    return Math.max(spec?.min??-1e6,Math.min(spec?.max??1e6,value));
+  };
   const finishing=finishingVector(effect,v);if(finishing)return finishing;
   const energy=energyVector(effect,v);if(energy)return energy;
   const stylization=stylizationVector(effect,v);if(stylization)return stylization;

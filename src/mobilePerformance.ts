@@ -29,12 +29,31 @@ export function previewCompositionScale(width:number,height:number,quality:strin
 export type AdaptiveQuality='Full'|'Half'|'Draft';
 export type AdaptiveState={quality:AdaptiveQuality;ema:number;slow:number;fast:number;lastChange:number};
 export function initialAdaptive(mobile:boolean):AdaptiveState{return {quality:mobile?'Half':'Full',ema:0,slow:0,fast:0,lastChange:-Infinity}}
-/** Hysteresis avoids reallocating targets on individual slow frames. */
-export function adaptiveStep(state:AdaptiveState,ms:number,fps:number,now:number):AdaptiveState{
- if(!Number.isFinite(ms)||ms<0||!Number.isFinite(now))return state;
- const budget=1000/Math.max(1,Math.min(120,fps)),ema=state.ema?state.ema*.9+Math.min(ms,500)*.1:ms;
- const slow=ema>budget*.95?state.slow+1:0,fast=ema<budget*.38?state.fast+1:0;
- let quality=state.quality,lastChange=state.lastChange;
- if(now-lastChange>=3000){if(slow>=12&&quality!=='Draft'){quality=quality==='Full'?'Half':'Draft';lastChange=now}else if(fast>=120&&quality!=='Full'){quality=quality==='Draft'?'Half':'Full';lastChange=now}}
+const levels:AdaptiveQuality[]=['Draft','Half','Full'];
+/** Android PowerManager thermal status: 2 moderate, 3 severe and above. Unknown is uncapped. */
+export function thermalPreviewLimit(status:unknown):AdaptiveQuality{
+ return typeof status==='number'&&Number.isInteger(status)&&status>=0&&status<=6
+  ?status>=3?'Draft':status===2?'Half':'Full':'Full';
+}
+export function capAdaptiveQuality(quality:AdaptiveQuality,limit:AdaptiveQuality):AdaptiveQuality{
+ return levels[Math.min(levels.indexOf(quality),levels.indexOf(limit))];
+}
+export function resetAdaptiveSamples(state:AdaptiveState,now:number):AdaptiveState{
+ return {...state,ema:0,slow:0,fast:0,lastChange:Math.max(state.lastChange,now)};
+}
+/** CPU submission time is not GPU time. Skipped preview timeline frames provide
+ * an independent congestion signal; a single stall is not enough to downshift. */
+export function adaptiveStep(state:AdaptiveState,ms:number,fps:number,now:number,skippedFrames=0,limit:AdaptiveQuality='Full'):AdaptiveState{
+ if(!Number.isFinite(ms)||ms<0||!Number.isFinite(now)||!Number.isFinite(fps)||fps<=0)return state;
+ const budget=1000/Math.max(1,Math.min(120,fps));
+ const sample=Math.min(500,Math.max(ms,Number.isFinite(skippedFrames)&&skippedFrames>0?budget*1.5:0));
+ const ema=state.ema?state.ema*.9+sample*.1:sample;
+ const slow=ema>budget*.95?Math.min(120,state.slow+1):0,fast=ema<budget*.38?Math.min(120,state.fast+1):0;
+ let quality=capAdaptiveQuality(state.quality,limit),lastChange=state.lastChange;
+ if(quality!==state.quality)lastChange=now;
+ else if(now-lastChange>=3000){
+  if(slow>=12&&quality!=='Draft'){quality=quality==='Full'?'Half':'Draft';lastChange=now}
+  else if(fast>=120&&quality!==limit&&quality!=='Full'){quality=capAdaptiveQuality(quality==='Draft'?'Half':'Full',limit);lastChange=now}
+ }
  return {quality,ema,slow:quality===state.quality?slow:0,fast:quality===state.quality?fast:0,lastChange};
 }

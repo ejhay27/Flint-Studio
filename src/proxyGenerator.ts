@@ -16,7 +16,9 @@ export function cancelProxyGeneration(){active?.abort()}
 export function proxyDimensions(width:number,height:number,preset:ProxyPreset){
  if(!PROXY_PRESETS.includes(preset)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<16||height<16)throw Error('Invalid proxy dimensions');
  const scale=Math.min(1,preset/Math.min(width,height),Math.floor(preset*16/9)/Math.max(width,height));
- const w=Math.floor(width*scale/2)*2,h=Math.floor(height*scale/2)*2;
+ const longCap=Math.floor(preset*16/9/2)*2;
+ const even=(source:number,target:number,cap:number)=>Math.min(Math.floor(source/2)*2,cap,Math.round(target/2)*2);
+ const w=even(width,width*scale,width>=height?longCap:preset),h=even(height,height*scale,height>=width?longCap:preset);
  if(w<16||h<16||w*h>=width*height||Math.abs(Math.log((w/h)/(width/height)))>.02)throw Error('Choose a smaller proxy preset for this source');
  return {width:w,height:h};
 }

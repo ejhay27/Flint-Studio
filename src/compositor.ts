@@ -792,20 +792,19 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.quad.material = material;
     r.setRenderTarget(target ? target.rt : null);
     const known=this.failedShaders.get(material);
-    const previousHandler=r.debug.onShaderError;
-    const previousCheck=r.debug.checkShaderErrors;
+    const debug=r.debug,previousHandler=debug?.onShaderError,previousCheck=debug?.checkShaderErrors;
     try{
       if(known)throw Error(known);
-      r.debug.checkShaderErrors=true;
-      r.debug.onShaderError=(gl,program,vertex,fragment)=>{
+      if(debug){debug.checkShaderErrors=true;
+      debug.onShaderError=(gl,program,vertex,fragment)=>{
         const message=('GPU shader compilation failed: '+[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment)].filter(Boolean).join(' ')).slice(0,1200);
         this.failedShaders.set(material,message);
-      };
+      };}
       if(material instanceof THREE.ShaderMaterial)material.uniformsNeedUpdate=true;
       r.render(this.quadScene,this.quadCam);
       const failed=this.failedShaders.get(material);if(failed)throw Error(failed);
     }catch(error){this.lastResult=null;this.stats.shaderErrors.push(error instanceof Error?error.message:String(error));throw error}
-    finally{r.debug.onShaderError=previousHandler;r.debug.checkShaderErrors=previousCheck;r.setRenderTarget(prevTarget)}
+    finally{if(debug){debug.onShaderError=previousHandler;debug.checkShaderErrors=previousCheck??true}r.setRenderTarget(prevTarget)}
     this.stats.passes++;
   }
 

@@ -36,6 +36,7 @@ export async function loadMedia(id:string):Promise<Blob|undefined>{
   const r=await transact('readonly',s=>s.get(id)) as MediaRecord|undefined;
   return r?.blob;
 }
+export async function hasMedia(id:string):Promise<boolean>{return (await transact('readonly',s=>s.getKey(id)))!==undefined}
 const isMedia=(l:Layer)=>['image','video','audio'].includes(l.kind);
 async function mapLayers(layers:Layer[],map:(l:Layer)=>Promise<Layer>):Promise<Layer[]>{
   const out:Layer[]=[];

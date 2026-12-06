@@ -25,3 +25,16 @@ export function previewCompositionScale(width:number,height:number,quality:strin
  const cap=quality==='Draft'?960:1280;
  return Math.max(.25,Math.min(base,cap/Math.max(1,width,height)));
 }
+
+export type AdaptiveQuality='Full'|'Half'|'Draft';
+export type AdaptiveState={quality:AdaptiveQuality;ema:number;slow:number;fast:number;lastChange:number};
+export function initialAdaptive(mobile:boolean):AdaptiveState{return {quality:mobile?'Half':'Full',ema:0,slow:0,fast:0,lastChange:-Infinity}}
+/** Hysteresis avoids reallocating targets on individual slow frames. */
+export function adaptiveStep(state:AdaptiveState,ms:number,fps:number,now:number):AdaptiveState{
+ if(!Number.isFinite(ms)||ms<0||!Number.isFinite(now))return state;
+ const budget=1000/Math.max(1,Math.min(120,fps)),ema=state.ema?state.ema*.9+Math.min(ms,500)*.1:ms;
+ const slow=ema>budget*.95?state.slow+1:0,fast=ema<budget*.38?state.fast+1:0;
+ let quality=state.quality,lastChange=state.lastChange;
+ if(now-lastChange>=3000){if(slow>=12&&quality!=='Draft'){quality=quality==='Full'?'Half':'Draft';lastChange=now}else if(fast>=120&&quality!=='Full'){quality=quality==='Draft'?'Half':'Full';lastChange=now}}
+ return {quality,ema,slow:quality===state.quality?slow:0,fast:quality===state.quality?fast:0,lastChange};
+}

@@ -1,15 +1,15 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {FolderOpen,Search,Star,Image,Video,Music,Plus} from 'lucide-react';
 import {assetCatalog,assetUsage,filterAssets,type ProjectAsset} from './assetCatalog';
-import {loadMedia} from './projectPackage';
+import {hasMedia} from './projectPackage';
 import type {Project} from './workspace';
 export function AssetBin({project,busy,onImport,onPlace,onEdit,onRemove,onRelink}:{project:Project;busy:boolean;onImport:(f:FileList)=>void;onPlace:(a:ProjectAsset)=>void;onEdit:(a:ProjectAsset)=>void;onRemove:(id:string)=>void;onRelink:(a:ProjectAsset,f:File)=>Promise<void>}){
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[bin,setBin]=useState(''),[editing,setEditing]=useState(''),[status,setStatus]=useState<Record<string,boolean>>({}),[error,setError]=useState(''),[relinking,setRelinking]=useState('');
  const input=useRef<HTMLInputElement>(null),assets=useMemo(()=>assetCatalog(project),[project.layers,project.assets]),uses=useMemo(()=>assetUsage(project.layers),[project.layers]),bins=useMemo(()=>[...new Set(assets.map(a=>a.bin).filter(Boolean))].sort(),[assets]);
  const ids=assets.map(a=>a.mediaId).join('|');
- useEffect(()=>{if(!open)return;let alive=true;void(async()=>{const next:Record<string,boolean>={};for(const a of assets){if(!alive)return;try{next[a.mediaId]=!!await loadMedia(a.mediaId)}catch{next[a.mediaId]=false}}if(alive)setStatus(next)})();return()=>{alive=false}},[ids,open]);
+ useEffect(()=>{if(!open)return;let alive=true;void(async()=>{const next:Record<string,boolean>={};for(const a of assets){if(!alive)return;try{next[a.mediaId]=await hasMedia(a.mediaId)}catch{next[a.mediaId]=false}}if(alive)setStatus(next)})();return()=>{alive=false}},[ids,open]);
  const rows=filterAssets(assets,uses,query,filter,bin);
- return <div className="asset-list media-layer-browser"><button className="wide-btn" aria-expanded={open} onClick={()=>setOpen(!open)}><FolderOpen size={15}/> Asset bins · {assets.length}</button>{open&&<>
+ return <div className="asset-bin media-layer-browser"><button className="wide-btn" aria-expanded={open} onClick={()=>setOpen(!open)}><FolderOpen size={15}/> Asset bins · {assets.length}</button>{open&&<>
  <div className="media-browser-tools"><div className="search"><Search size={15}/><input aria-label="Search source assets" placeholder="Name, bin or tag" value={query} onChange={e=>setQuery(e.target.value)}/></div>
  <div className="media-filter">{[['all','All'],['favorite','Favorites'],['unused','Unused'],['image','Images'],['video','Video'],['audio','Audio']].map(([v,label])=><button key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label}</button>)}</div>
  <label className="inline-setting">Bin<select value={bin} onChange={e=>setBin(e.target.value)}><option value="">All bins</option>{bins.map(b=><option key={b}>{b}</option>)}</select></label>

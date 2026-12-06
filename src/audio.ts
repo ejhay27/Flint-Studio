@@ -1,6 +1,6 @@
 import {makeAudioSampler,audioAutomationPoints} from './audioAutomation';
 import {connectRack,createMixGraph} from './audioProductionGraph';
-import {type AudioRack,type AudioBus,type AudioMix} from './audioProduction';
+import {rackWarmupSeconds,type AudioRack,type AudioBus,type AudioMix} from './audioProduction';
 import {detectBeatHits,normalizeBeatOptions,type BeatHit,type BeatOptions} from './beatDetection';
 /* Flint audio engine: decoding, waveform peaks, beat detection, automation and mixdown. */
 
@@ -319,7 +319,8 @@ export function encodeWav(buffer: AudioBuffer): Blob {
  * Preserve the original clip automation grid across window boundaries. */
 export async function renderMixdownWindow(layers:MixLayer[],buffers:Map<string,AudioBuffer>,fps:number,startSample:number,sampleCount:number,sampleRate=48000,mix?:AudioMix):Promise<AudioBuffer>{
  if(!Number.isFinite(fps)||fps<=0||!Number.isFinite(sampleRate)||sampleRate<8000||sampleRate>96000||!Number.isInteger(startSample)||startSample<0||!Number.isInteger(sampleCount)||sampleCount<1||sampleCount>sampleRate*10)throw Error('Invalid audio mix window');
- const warm=layers.some(l=>l.audioRack?.enabled)||mix?.limiter?Math.min(startSample,Math.round(sampleRate*2)):0;
+ const warmSeconds=layers.reduce((max,l)=>Math.max(max,rackWarmupSeconds(l.audioRack)),mix?.limiter?2:0);
+ const warm=Math.min(startSample,Math.ceil(sampleRate*warmSeconds));
  const context=new OfflineAudioContext(2,sampleCount+warm,sampleRate);
  const busGraph=mix||layers.some(l=>l.audioBus)?createMixGraph(context,context.destination,mix):undefined;
  const start=(startSample-warm)/sampleRate,end=(startSample+sampleCount)/sampleRate;
@@ -329,7 +330,7 @@ export async function renderMixdownWindow(layers:MixLayer[],buffers:Map<string,A
   const length=Math.max(0,Math.min(layer.duration/fps,buffer.duration-sourceOffset));
   const lo=Math.max(start,clipStart),hi=Math.min(end,clipStart+length);if(hi<=lo)continue;
   const source=context.createBufferSource();source.buffer=buffer;
-  const gain=context.createGain(),pan=context.createStereoPanner();source.connect(gain);connectRack(context,gain,pan,layer.audioRack);pan.connect(busGraph?(layer.audioBus?busGraph.buses[layer.audioBus]:busGraph.master):context.destination);
+  const gain=context.createGain(),pan=context.createStereoPanner();source.connect(gain);connectRack(context,gain,pan,layer.audioRack,start);pan.connect(busGraph?(layer.audioBus?busGraph.buses[layer.audioBus]:busGraph.master):context.destination);
   const points=audioAutomationPoints(layer,fps,lo*fps,hi*fps);
   for(let i=0;i<points.length;i++){const p=points[i],at=Math.max(0,p.frame/fps-start);if(i===0){gain.gain.setValueAtTime(p.gain,at);pan.pan.setValueAtTime(p.pan,at)}else{gain.gain.linearRampToValueAtTime(p.gain,at);pan.pan.linearRampToValueAtTime(p.pan,at)}}
   source.start(lo-start,sourceOffset+lo-clipStart,hi-lo);

@@ -1,3 +1,4 @@
+import {FINISHING_EFFECTS,finishingVector} from './finishingEffects';
 import {ENERGY_EFFECTS,energyVector} from './energyEffects';
 import {STYLIZATION_EFFECTS,stylizationVector} from './stylizationEffects';
 import {ADVANCED_BLUR_EFFECTS,advancedBlurVector} from './advancedBlurEffects';
@@ -40,6 +41,7 @@ export const EFFECTS:EffectDefinition[]=[
 ...ADVANCED_BLUR_EFFECTS,
 ...STYLIZATION_EFFECTS,
 ...ENERGY_EFFECTS,
+...FINISHING_EFFECTS,
 ];
 export const EFFECT_CATEGORIES=['Blur','Color','Distortion','Motion','Lighting','Optical','Analog','Temporal','Stylization','Texture','Procedural','Perspective','3D','Particles','Keying','Compositing','Utility'];
 export type EffectInstance={uid:string;type:string;enabled:boolean;params:Record<string,number|string>;keys:{frame:number;params:Record<string,number|string>}[]};
@@ -85,6 +87,7 @@ export function editEffectParam(effect:EffectInstance,key:string,value:number|st
 /** Scalar packing shared by preview/export; every declared parameter has a slot. */
 export function effectVector(effect:EffectInstance,frame:number):[number,number,number,number]{
   const v=animatedEffectParams(effect,frame),n=(key:string,fallback=0)=>Number(v[key]??fallback);
+  const finishing=finishingVector(effect,v);if(finishing)return finishing;
   const energy=energyVector(effect,v);if(energy)return energy;
   const stylization=stylizationVector(effect,v);if(stylization)return stylization;
   const blur=advancedBlurVector(effect,v);if(blur)return blur;

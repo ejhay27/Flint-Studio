@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {eqResponse,eqPosition,measureChannel,meterPosition} from './audioMonitoring';
+import {eqResponse,eqPosition,measureChannel,meterPosition} from './audioMeterMath';
 import type {AudioRack} from './audioProduction';
 import './audioMonitoring.css';
 type Stereo={left:AnalyserNode;right:AnalyserNode};

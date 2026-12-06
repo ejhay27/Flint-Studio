@@ -74,7 +74,7 @@ export async function generateProxy(mediaId:string,preset:ProxyPreset,onProgress
     samples.push({data,timestamp:expected/1e6,duration:(end-expected)/1e6,keyframe:chunk.type==='key'});
    }catch(e){error=e instanceof Error?e:Error(String(e))}
   },error:e=>{error=e instanceof Error?e:Error(String(e))}});
-  encoder.configure(config);
+  encoder.configure(config as VideoEncoderConfig);
   const provider=VideoFrameProvider.for(video,5000);
   let lastProgress=-1;
   for(let i=0;i<frames;i++){

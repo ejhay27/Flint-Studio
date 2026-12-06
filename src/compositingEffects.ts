@@ -3,19 +3,19 @@ const kinds=['video','image','text','shape','group','particle','comp'];
 const all=[...kinds,'adjustment'];
 const n=(key:string,label:string,initial:number,min:number,max:number,step=.01)=>({key,label,initial,min,max,step});
 const strength=(initial=.7)=>n('strength','Strength',initial,0,1);
-const radius=(initial=.008)=>n('radius','Radius (frame height)',initial,.001,.05,.001);
+const radius=(initial=.008)=>n('radius','Radius (normalized)',initial,.001,.05,.001);
 const tint=(initial:string)=>({key:'keyColor',label:'Color',initial,type:'color' as const});
 export const COMPOSITING_EFFECTS:EffectDefinition[]=[
- {id:'alpha-erode',name:'Alpha Erode',category:'Compositing',description:'Contracts coverage with a bounded neighborhood minimum, retaining source RGB.',shader:98,kinds,params:[strength(1),radius()]},
- {id:'alpha-expand',name:'Alpha Expand',category:'Compositing',description:'Expands coverage and carries the strongest neighboring visible color into new pixels.',shader:99,kinds,params:[strength(1),radius()]},
- {id:'alpha-feather',name:'Alpha Feather',category:'Compositing',description:'Softens coverage with an alpha-weighted neighborhood filter.',shader:100,kinds,params:[strength(1),radius(.015)]},
- {id:'luminance-key',name:'Luminance Key',category:'Keying',description:'Removes dark or bright areas by luminance, with an adjustable threshold and soft edge.',shader:101,kinds,params:[strength(1),n('threshold','Threshold',.35,0,1),n('softness','Softness',.12,.001,.5),n('invert','Remove bright instead',0,0,1,1)]},
+ {id:'alpha-erode',name:'Alpha Erode',category:'Compositing',description:'Contracts coverage with a bounded neighborhood minimum, retaining source RGB.',shader:98,kinds,params:[strength(.75),radius()]},
+ {id:'alpha-expand',name:'Alpha Expand',category:'Compositing',description:'Expands coverage and carries the strongest neighboring visible color into new pixels.',shader:99,kinds,params:[strength(.75),radius()]},
+ {id:'alpha-feather',name:'Alpha Feather',category:'Compositing',description:'Softens coverage with an alpha-weighted neighborhood filter.',shader:100,kinds,params:[strength(.75),radius(.015)]},
+ {id:'luminance-key',name:'Luminance Key',category:'Keying',description:'Removes dark or bright areas by luminance, with an adjustable threshold and soft edge.',shader:101,kinds,params:[strength(.75),n('threshold','Threshold',.35,0,1),n('softness','Softness',.12,.001,.5),n('invert','Remove bright instead',0,0,1,1)]},
  {id:'color-despill',name:'Color Despill',category:'Keying',description:'Suppresses excess chroma along a selected key-color axis without changing alpha.',shader:102,kinds:all,params:[strength(.8),n('balance','Luminance preservation',.8,0,1),n('threshold','Spill threshold',.03,0,.5),tint('#00ff00')]},
  {id:'edge-color-replace',name:'Edge Color Replace',category:'Compositing',description:'Replaces partially covered edge colors with neighboring opaque source colors.',shader:103,kinds,params:[strength(.8),radius(.012),n('threshold','Core alpha',.85,.2,1)]},
  {id:'energy-outline',name:'Energy Outline',category:'Compositing',description:'Creates a colored luminous alpha contour with optional evolving intensity variation.',shader:104,kinds,params:[strength(.75),radius(.015),n('speed','Evolution speed',1,0,5,.1),n('variation','Intensity variation',.35,0,1),tint('#62dfff')]},
  {id:'backdrop-light-wrap',name:'Backdrop Light Wrap',category:'Compositing',description:'Samples the actual accumulated layers beneath the foreground and wraps their colors into its inner alpha edge.',shader:105,kinds,params:[strength(.8),radius(.022),n('softness','Edge softness',.6,.05,1),n('gain','Light gain',1,0,2)]},
- {id:'alpha-levels',name:'Alpha Levels',category:'Compositing',description:'Remaps existing alpha with black and white points and gamma without altering source colors.',shader:106,kinds,params:[strength(1),n('black','Black point',.1,0,.99),n('white','White point',.9,.01,1),n('gamma','Gamma',1,.2,4)]},
- {id:'alpha-outline',name:'Alpha Outline',category:'Compositing',description:'Adds a solid, controllable outline outside the existing alpha silhouette.',shader:107,kinds,params:[strength(1),radius(.012),tint('#ffffff')]},
+ {id:'alpha-levels',name:'Alpha Levels',category:'Compositing',description:'Remaps existing alpha with black and white points and gamma without altering source colors.',shader:106,kinds,params:[strength(.75),n('black','Black point',.1,0,.99),n('white','White point',.9,.01,1),n('gamma','Gamma',1,.2,4)]},
+ {id:'alpha-outline',name:'Alpha Outline',category:'Compositing',description:'Adds a solid, controllable outline outside the existing alpha silhouette.',shader:107,kinds,params:[strength(.75),radius(.012),tint('#ffffff')]},
 ];
 export const isBackdropWrap=(t:number)=>t===105;
 export function compositingVector(effect:EffectInstance,v:Record<string,number|string>):[number,number,number,number]|undefined{

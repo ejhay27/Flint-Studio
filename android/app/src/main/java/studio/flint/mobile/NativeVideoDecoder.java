@@ -40,7 +40,7 @@ final class NativeVideoDecoder {
         }
     }
     private static int clamp(int v){return Math.max(0,Math.min(255,v));}
-    private static Frame convert(Image image,MediaFormat output,int rotation,long pts,String codecName,int maxSide)throws IOException{
+    static Frame convert(Image image,MediaFormat output,int rotation,long pts,String codecName,int maxSide)throws IOException{
         if(image.getFormat()!=ImageFormat.YUV_420_888)throw new IOException("Unsupported decoded pixel format");
         Rect crop=image.getCropRect();
         int width=crop.width(),height=crop.height();

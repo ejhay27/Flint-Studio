@@ -40,3 +40,13 @@ test('explicit diamond creates only the requested parameter key',()=>{
  assert.deepEqual(out.keys,[{frame:12,params:{strength:1.5}}]);
  assert.equal(at(out,0).radius,e.params.radius);
 });
+
+test('duplicate parameter keys at the same frame use the last value consistently',()=>{
+ const e={...createEffect('brightness-contrast'),keys:[{frame:0,params:{brightness:0}},{frame:0,params:{brightness:.5}},{frame:10,params:{brightness:1}}]};
+ assert.equal(at(e,0).brightness,.5);assert.equal(at(e,5).brightness,.75);
+});
+test('legacy parameters are finite, defaulted and clamped before GPU upload',()=>{
+ const e=createEffect('glow'),bad={...e,params:{radius:Infinity,strength:1000}};
+ assert.equal(effectVector(bad,0)[0],e.params.radius);assert.equal(effectVector(bad,0)[1],3);
+ assert.ok(effectVector({...e,params:{radius:NaN,strength:'bad'},keys:undefined},NaN).every(Number.isFinite));
+});

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {LIGHT_WRAP_FRAG,isBackdropWrap} from './compositingEffects';
 import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
 import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
 import {normalizeDof,type DepthOfField} from './cinematic';
@@ -446,6 +447,7 @@ export class FlintCompositor {
   private motionRT: Target | null = null;
   private motionMat: THREE.ShaderMaterial;
   private temporalMat:THREE.ShaderMaterial;
+  private lightWrapMat:THREE.ShaderMaterial;
   private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
@@ -492,6 +494,7 @@ export class FlintCompositor {
     this.targetPool=new SpareResourcePool<Target>((mobile?16:32)*1024*1024,8,t=>this.disposeTarget(t));
     this.history=new TemporalHistory<Target>((mobile?16:32)*1024*1024,(w,h)=>this.makeTarget(w,h,false),t=>this.disposeTarget(t));
     this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.lightWrapMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tBackdrop:{value:null},uParams:{value:new THREE.Vector4()}},vertexShader:QUAD_VERT,fragmentShader:LIGHT_WRAP_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -709,7 +712,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
-    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -891,12 +894,17 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       fxTarget = this.fxRT!,
       tmpTarget = this.tmpRT!;
 
-    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string) => {
+    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string,backdrop?:THREE.Texture) => {
       let texture = input;
       for (let i = 0; i < Math.min(16, fx.count); i++) {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
         const type=fx.types[i];
+        if(isBackdropWrap(type)){
+          if(!backdrop)continue;
+          const u=this.lightWrapMat.uniforms;u.tInput.value=texture;u.tBackdrop.value=backdrop;u.uParams.value.copy(fx.params[i]);
+          this.drawQuad(this.lightWrapMat,out);texture=out.rt.texture;continue;
+        }
         if(isTemporalShader(type)){
           if(!opts.temporal){this.stats.temporalBypasses++;continue}
           const [hw,hh]=temporalDimensions(tw,th),entry=this.history.get(JSON.stringify([itemId,fx.key,i,type]),hw,hh);
@@ -988,7 +996,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
-        layerTex = applyEffects(layerTex, itemEffects!,item.id);
+        layerTex = applyEffects(layerTex, itemEffects!,item.id,acc.rt.texture);
       }
 
       if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){

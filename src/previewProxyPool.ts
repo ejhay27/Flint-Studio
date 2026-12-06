@@ -23,13 +23,13 @@ export class PreviewProxyPool{
   let e=this.entries.get(layerId);
   if(e&&e.mediaId!==mediaId){this.dispose(layerId);e=undefined}
   if(e)return !e.failed?e.video:undefined;
-  if(this.entries.size>=this.limit)return;
+  if([...this.entries.values()].filter(x=>!x.failed).length>=this.limit)return;
   const entry:Entry={mediaId,failed:false};
   this.entries.set(layerId,entry);
   const current=()=>this.entries.get(layerId)===entry;
   void loadProxyBlob(mediaId).then(blob=>{
    if(!current())return;
-   if(!blob){entry.failed=true;return}
+   if(!blob){entry.failed=true;this.notify();return}
    const v=document.createElement('video');
    entry.video=v;entry.url=URL.createObjectURL(blob);
    v.muted=true;v.playsInline=true;v.preload='auto';

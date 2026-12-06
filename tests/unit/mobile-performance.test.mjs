@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const b=await build({entryPoints:['src/mobilePerformance.ts'],bundle:true,format:'esm',write:false});
-const {previewTick,previewBackingSize,keepDecodedMedia,previewCompositionScale,initialAdaptive,adaptiveStep,thermalPreviewLimit,capAdaptiveQuality,resetAdaptiveSamples}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {previewTick,previewBackingSize,keepDecodedMedia,previewCompositionScale,initialAdaptive,adaptiveStep,thermalPreviewLimit,capAdaptiveQuality,resetAdaptiveSamples,isNewAdaptiveFrame}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 test('preview clock maintains time across uneven display intervals',()=>{
  let carry=0,frames=0;
  for(const ms of [15,25,45,15,100,200,100,200,150,150]){const result=previewTick(ms,30,carry);carry=result.carryMs;frames+=result.frames;}
@@ -61,4 +61,31 @@ test('bad measurements are ignored and export stays unscaled at any quality',()=
  assert.equal(adaptiveStep(state,2,NaN,100),state);
  assert.equal(adaptiveStep(state,Infinity,30,100),state);
  for(const quality of ['Draft','Half','Full'])assert.equal(previewCompositionScale(7680,4320,quality,true,true),1);
+});
+
+test('incidental redraws do not count as new timeline samples',()=>{
+ let last=null,samples=0;
+ for(const frame of [0,0,1,1,2,4,4,NaN,0]){
+  if(isNewAdaptiveFrame(last,frame)){last=frame;samples++;}
+ }
+ assert.equal(samples,5);
+ assert.equal(isNewAdaptiveFrame(null,0),true);
+});
+test('draft playback reduces video retention without evicting selected or active media',()=>{
+ assert.equal(keepDecodedMedia('video',100,100,50,30,false,'Full'),true);
+ assert.equal(keepDecodedMedia('video',100,100,50,30,false,'Draft'),false);
+ assert.equal(keepDecodedMedia('video',100,100,70,30,false,'Draft'),true);
+ assert.equal(keepDecodedMedia('video',100,100,150,30,false,'Draft'),true);
+ assert.equal(keepDecodedMedia('video',100,100,240,30,false,'Draft'),false);
+ assert.equal(keepDecodedMedia('video',100,100,300,30,true,'Draft'),true);
+ assert.equal(keepDecodedMedia('image',100,100,50,30,false,'Draft'),true);
+ assert.equal(keepDecodedMedia('audio',100,100,300,30,false,'Draft'),true);
+});
+test('large mobile draft and half targets obey long-edge caps even at 8K',()=>{
+ for(const [quality,cap] of [['Draft',960],['Half',1280]]){
+  for(const [w,h] of [[7680,4320],[4320,7680]]){
+   assert.ok(Math.max(w,h)*previewCompositionScale(w,h,quality,true,false)<=cap+1e-8);
+   assert.equal(previewCompositionScale(w,h,quality,true,true),1);
+  }
+ }
 });

@@ -38,15 +38,15 @@ export function echoTaps(input:AudioRack|undefined){
  return weights.map((w,i)=>({seconds:(i+1)*p.delayMs!/1000,gain:w/sum*p.delayMix!})).filter(t=>t.gain>0);
 }
 export function saturationCurve(driveDb:number,size=2049){
- const drive=dbGain(n(driveDb,6,0,24)),scale=Math.tanh(drive);
- return Float32Array.from({length:size},(_,i)=>Math.tanh((2*i/(size-1)-1)*drive)/scale);
+ const drive=dbGain(n(driveDb,6,0,24))-1,scale=Math.tanh(drive);
+ return Float32Array.from({length:size},(_,i)=>{const x=2*i/(size-1)-1;return drive<1e-5?x:Math.tanh(x*drive)/scale});
 }
-export function gateCurve(thresholdDb:number,rangeDb:number,size=4097){
+export function gateCurve(thresholdDb:number,rangeDb:number,size=32769){
  const threshold=dbGain(n(thresholdDb,-45,-75,-15)),floor=dbGain(-n(rangeDb,36,0,60));
  // Smooth knee around the RMS-like rectified envelope threshold.
  return Float32Array.from({length:size},(_,i)=>{const envelope=Math.max(0,2*i/(size-1)-1),t=clamp((envelope-threshold*.5)/(threshold*1.5),0,1);return floor+(1-floor)*t*t*(3-2*t)});
 }
 export function rackWarmupSeconds(input:AudioRack|undefined){
  const p=normalizeRack(input);if(!p?.enabled)return 0;
- return Math.min(6,Math.max(2,(p.delayMix?4*p.delayMs!/1000:0)+(p.reverb?p.decay+p.preDelay!/1000:0)+(p.chorusMix?.valueOf()? .04:0)+(p.compressor?p.release/1000*3:0)));
+ return Math.min(6,Math.max(2,(p.delayMix?4*p.delayMs!/1000:0)+(p.reverb?p.decay+p.preDelay!/1000:0)+(p.chorusMix? .04:0)+(p.compressor?p.release/1000*3:0)));
 }

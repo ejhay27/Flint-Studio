@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
-import {FlintCompositor,type EffectUniforms} from './compositor';
+import {FlintCompositor,type EffectUniforms,type RenderItem} from './compositor';
 import {createEffect,effectVector,hexColor,type EffectDefinition} from './effects';
 import {newTextAnimation,type TextAnimationDef} from './typography';
 import {evaluateText,renderText} from './textRenderer';
@@ -24,8 +24,8 @@ export function DemoDialog({item,onClose,onApply,locked}:{item:DemoItem;onClose:
   setError('');setStreaming(false);clock.current=0;
   let period=3;let render=(t:number)=>{sampleScene(g,t)};
   if(item.kind==='effect'){
-   let renderer:THREE.WebGLRenderer|undefined,comp:FlintCompositor|undefined,texture:THREE.CanvasTexture|undefined,geo:THREE.PlaneGeometry|undefined,mat:THREE.MeshBasicMaterial|undefined;
-   cleanup=()=>{comp?.dispose();geo?.dispose();mat?.dispose();texture?.dispose();renderer?.dispose();renderer?.forceContextLoss()};
+   let renderer:THREE.WebGLRenderer|undefined,comp:FlintCompositor|undefined,texture:THREE.CanvasTexture|undefined,geo:THREE.PlaneGeometry|undefined,mat:THREE.MeshBasicMaterial|undefined,backTex:THREE.CanvasTexture|undefined,backMat:THREE.MeshBasicMaterial|undefined;
+   cleanup=()=>{comp?.dispose();geo?.dispose();mat?.dispose();texture?.dispose();backMat?.dispose();backTex?.dispose();renderer?.dispose();renderer?.forceContextLoss()};
    try{
     const source=document.createElement('canvas');source.width=W;source.height=H;const sg=source.getContext('2d');if(!sg)throw Error('Sample canvas unavailable');
     const surface=document.createElement('canvas');surface.width=W;surface.height=H;
@@ -34,7 +34,8 @@ export function DemoDialog({item,onClose,onApply,locked}:{item:DemoItem;onClose:
     geo=new THREE.PlaneGeometry(2,2);mat=new THREE.MeshBasicMaterial({map:texture,transparent:true});const mesh=new THREE.Mesh(geo,mat),scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=2;scene.add(mesh);
     const fx=withEffectPreset(createEffect(item.def.id),item.def,strength),colors=Array.from({length:16},()=>new THREE.Vector3()),params=Array.from({length:16},()=>new THREE.Vector4()),types=Array(16).fill(0);types[0]=item.def.shader;const color=item.def.params.find(p=>p.type==='color');if(color)colors[0].set(...hexColor(fx.params[color.key]));
     const pack:EffectUniforms={count:1,types,params,colors,key:'demo:'+fx.type,frame:0};
-    render=t=>{sampleScene(sg,t);if(fx.type==='chroma-key'){sg.fillStyle='#00ff00';sg.fillRect(0,0,50,H)}texture!.needsUpdate=true;params[0].set(...effectVector(fx,Math.round(t*FPS)));pack.frame=t;comp!.render({scene,camera,items:[{type:'layer',id:'demo',objects:[mesh],effects:compareRef.current?null:pack}],width:W,height:H,background:'#161b23',temporal:{frame:Math.round(t*FPS),step:1,revision:fx,session:'demo'}});if(comp!.stats.shaderErrors.length)throw Error('Effect shader preview unavailable');g.clearRect(0,0,W,H);g.drawImage(surface,0,0,W,H)};
+    const alphaSample=item.def.shader>=98&&item.def.shader<=107&&![101,102].includes(item.def.shader);const backdrop=item.def.shader===105?document.createElement('canvas'):null;let backMesh:THREE.Mesh|undefined,backCtx:CanvasRenderingContext2D|null=null;if(backdrop){backdrop.width=W;backdrop.height=H;backCtx=backdrop.getContext('2d');backTex=new THREE.CanvasTexture(backdrop);backTex.colorSpace=THREE.SRGBColorSpace;backMat=new THREE.MeshBasicMaterial({map:backTex});backMesh=new THREE.Mesh(geo,backMat);backMesh.position.z=-.1;scene.add(backMesh)}
+    render=t=>{if(alphaSample){sg.clearRect(0,0,W,H);const x=W*.5+Math.sin(t*2)*22,y=H*.5;const grad=sg.createRadialGradient(x,y,20,x,y,48);grad.addColorStop(0,'#8cccf0');grad.addColorStop(.75,'#8cccf0');grad.addColorStop(1,'#8cccf000');sg.fillStyle=grad;sg.beginPath();sg.arc(x,y,48,0,Math.PI*2);sg.fill();sg.fillStyle='#f7c27d';sg.fillRect(54,100,42,42);sg.fillStyle='#fff';sg.font='bold 19px sans-serif';sg.fillText('Flint',x-22,y+7)}else{sampleScene(sg,t);if(fx.type==='color-despill'){sg.fillStyle='#71eab2';sg.fillRect(110,40,65,90)}}if(backCtx&&backTex){sampleScene(backCtx,t);backTex.needsUpdate=true}if(fx.type==='chroma-key'){sg.fillStyle='#00ff00';sg.fillRect(0,0,50,H)}texture!.needsUpdate=true;params[0].set(...effectVector(fx,Math.round(t*FPS)));pack.frame=t;const items:RenderItem[]=[...(backMesh?[{type:'layer' as const,id:'background',objects:[backMesh]}]:[]),{type:'layer',id:'demo',objects:[mesh],effects:compareRef.current?null:pack}];comp!.render({scene,camera,items,width:W,height:H,background:'#161b23',temporal:{frame:Math.round(t*FPS),step:1,revision:fx,session:'demo'}});if(comp!.stats.shaderErrors.length)throw Error('Effect shader preview unavailable');g.clearRect(0,0,W,H);g.drawImage(surface,0,0,W,H)};
    }catch(e){cleanup();cleanup=()=>{};setError('This effect preview requires a working GPU renderer.');render=t=>sampleScene(g,t)}
   }else if(item.kind==='text'){
    const anim=textPreset(newTextAnimation(item.def.id,0),strength);period=Math.max(3,anim.duration/FPS+.7);const layer={text:'Flint Studio',color:'#f5eae0',fontSize:34,fontWeight:700,fontFamily:'sans-serif',textAlign:'center' as const,textAnimations:[anim]};

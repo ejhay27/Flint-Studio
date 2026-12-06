@@ -65,3 +65,21 @@ and device; PSS/RSS snapshots are not peak usage, and Android UI frame data
 does not establish WebGL rendering FPS. Use dedicated profiling tools for
 peak and renderer-specific measurements. This protocol is not itself proof
 of physical-device testing or a production readiness certificate.
+
+## Proxy storage verification
+
+In Asset bins, enable proxy playback, queue eligible local video proxies and
+wait for successful generation. Check that storage totals show the current
+project separately from all projects (global limit: 64 proxies / 512 MiB).
+Use Half or Draft during Android playback, and verify that Full, paused
+preview, precision tools and exports use original media.
+
+Pause playback and stop proxy jobs. Open Clear project proxies, cancel once
+and verify no change; confirm on a second attempt. Verify the project's
+proxy count decreases, unrelated media IDs retain their proxies, and the
+original video remains available for preview and export. Projects sharing
+an original media ID also share that disposable proxy. Confirm that a
+deleted proxy can be regenerated and that portable projects never contain
+proxy files. Test with storage constraints and on physical Android devices.
+The new cache-management tests do not replace IndexedDB integration or
+physical-device verification.

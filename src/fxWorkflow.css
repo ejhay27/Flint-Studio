@@ -1,0 +1,21 @@
+/* FX library: compact desktop rows, larger touch targets and wrapping toolbars. */
+.fx-result-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.fx-result-toolbar label{display:flex;align-items:center;gap:6px;font-size:11px}
+.fx-result-toolbar select{min-height:30px;max-width:120px}
+.fx-show-more{width:100%;min-height:36px;margin:8px 0}
+.fx-stack-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0}
+.fx-stack-warning{font-size:11px;line-height:1.4;padding:7px 8px;border:1px solid currentColor;border-radius:6px;color:#d5a357;margin:6px 0}
+.fx-stack-summary button,.fx-stack-add{min-height:32px}
+.fx-stack-add{width:100%;margin:4px 0}
+.fx-stack-card .effect-card-head{display:flex;flex-wrap:wrap;gap:4px}
+.fx-stack-card .effect-card-title{flex:1 1 100px;text-align:left;white-space:normal;min-width:0}
+.fx-stack-card .effect-card-head button{min-height:28px}
+.fx-stack-card .effect-card-head button:disabled{opacity:.35}
+.fx-stack-card .effect-params label{min-width:0}
+.fx-stack-card .effect-param input[type=number]{min-width:0;max-width:100%}
+@media (pointer:coarse){
+ .fx-result-toolbar select,.fx-show-more,.fx-stack-summary button,.fx-stack-add{min-height:44px}
+ .effect-library .effect-apply,.effect-library .demo-open,.effect-library .effect-favorite,.effect-library .effect-filters button,.effect-library .effect-category{min-height:44px}
+ .effect-library .effect-favorite,.fx-stack-card .effect-card-head button:not(.effect-card-title){min-width:44px}
+ .fx-stack-card .effect-card-head button,.fx-stack-card .effect-param input,.fx-stack-card .effect-param button{min-height:44px}
+}

@@ -136,6 +136,7 @@ export type CompositorStats = {
   mode: 'direct' | 'composite';
   passes: number;
   fusedPreviewPasses:number;
+  matteSourceReuses:number;
   targets: number;
   textureBytes: number;
   spareTargets:number;
@@ -463,7 +464,7 @@ export class FlintCompositor {
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
-    fusedPreviewPasses:0,
+    fusedPreviewPasses:0,matteSourceReuses:0,
     targets: 0,
     textureBytes: 0,
     spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
@@ -818,7 +819,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
-    this.stats.fusedPreviewPasses=0;
+    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
     this.stats.adjustments = 0;
@@ -897,6 +898,15 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       return texture;
     };
 
+    // Only retain the most recent raw source within this render invocation.
+    // No cross-frame cache: source transforms, lighting and media may change.
+    let lastMatteSource:LayerPass|undefined;
+    const renderMatteSource=(source:LayerPass|undefined)=>{
+      if(!opts.offscreen&&source&&source===lastMatteSource&&!source.motionSamples?.length){this.stats.matteSourceReuses++;return}
+      lastMatteSource=undefined;
+      this.renderObjects({...opts,always:[]},source?.objects||[],matteRT,0);
+      if(!opts.offscreen&&source&&!source.motionSamples?.length)lastMatteSource=source;
+    };
     const renderItems=(items:RenderItem[],level:number,pair:[Target,Target],background:string|null):Target=>{
       let [acc,spare]=pair;
       this.renderer.setRenderTarget(acc.rt);
@@ -930,7 +940,9 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       const itemEffects = item.effects;
       let matteTex: THREE.Texture | null = null;
 
+      if(item.type==='group'&&item.children?.length)lastMatteSource=undefined;
       const nested=item.type==='group'&&item.children?.length?renderItems(item.children,level+1,this.nestedTargets[level],null):null;
+      if(nested)lastMatteSource=undefined;
       const blurred=!nested&&item.type==='layer'?this.renderMotionSamples(opts,item,layerRT):undefined;
       if(!nested&&!blurred)this.renderObjects(opts,item.objects,layerRT,0);
       let layerTex:THREE.Texture=nested?nested.rt.texture:blurred||layerRT.rt.texture;
@@ -964,9 +976,9 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       }
       const displacement=item.type==='layer'?item.displacement:undefined;
       if(displacement?.enabled&&displacement.sourceId!==item.id){const source=byId.get(displacement.sourceId);
-        if(source?.objects.length){this.renderObjects({...opts,always:[]},source.objects,matteRT,0);const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget,u=this.displacementMat.uniforms;u.tInput.value=layerTex;u.tMap.value=matteRT.rt.texture;u.uAmount.value.set(displacement.x/opts.width,-displacement.y/opts.height);u.uChannels.value.set(CHANNELS.indexOf(displacement.channelX),CHANNELS.indexOf(displacement.channelY));u.uEdge.value=displacement.edge==='repeat'?2:displacement.edge==='clamp'?1:0;this.drawQuad(this.displacementMat,out);layerTex=out.rt.texture}
+        if(source?.objects.length){renderMatteSource(source);const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget,u=this.displacementMat.uniforms;u.tInput.value=layerTex;u.tMap.value=matteRT.rt.texture;u.uAmount.value.set(displacement.x/opts.width,-displacement.y/opts.height);u.uChannels.value.set(CHANNELS.indexOf(displacement.channelX),CHANNELS.indexOf(displacement.channelY));u.uEdge.value=displacement.edge==='repeat'?2:displacement.edge==='clamp'?1:0;this.drawQuad(this.displacementMat,out);layerTex=out.rt.texture}
       }
-      if(itemMatte){const src=byId.get(itemMatte.sourceId);this.renderObjects({...opts,always:[]},src?.objects||[],matteRT,0);matteTex=matteRT.rt.texture}
+      if(itemMatte){const src=byId.get(itemMatte.sourceId);renderMatteSource(src);matteTex=matteRT.rt.texture}
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
       const blend = item.blend || 'normal';
       this.composite(layerTex, acc.rt.texture, {

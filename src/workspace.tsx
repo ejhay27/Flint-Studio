@@ -826,7 +826,7 @@ return <div className="app" {...phoneTap} data-layout={layout} data-preset={arra
 <span>Frame time</span><b>{typeof (diag as any)?.frameMs==='number'?`${((diag as any).frameMs as number).toFixed(1)} ms`:'—'}</b>
 <span>Passes</span><b>{String((diag as any)?.passes??'—')}</b>
 <span>Layers / adj</span><b>{String((diag as any)?.layers??0)} / {String((diag as any)?.adjustments??0)}</b>
-<span>Render targets</span><b>{String((diag as any)?.targets??0)}</b>
+<span>Render targets</span><b>{String((diag as any)?.targets??0)}</b><span>Spare targets</span><b>{String((diag as any)?.spareTargets??0)} · {(((diag as any)?.spareTextureBytes??0)/MiB).toFixed(1)} MiB est.</b><span>Target allocations / reuse</span><b>{String((diag as any)?.targetAllocations??0)} / {String((diag as any)?.targetReuses??0)}</b><span>Target evictions</span><b>{String((diag as any)?.targetEvictions??0)}</b>
 <span>Texture memory</span><b>{typeof (diag as any)?.textureBytes==='number'?`${(((diag as any).textureBytes as number)/1048576).toFixed(1)} MB est.`:'—'}</b>
 <span>Mask textures</span><b>{String(maskTexRef.current.size)}</b><span>Cached raster textures</span><b>{textTexCache.current.size} · {(textTexCache.current.bytes/MiB).toFixed(1)} MB</b><span>Cached geometries</span><b>{textGeoCache.current.size}</b><span>Decoded audio</span><b>{(audioBufferCache.current.bytes/MiB).toFixed(1)} MB</b><span>Media elements</span><b>{mediaCache.current.size}</b><span>Auto quality</span><b>{previewQuality==='Auto'?autoQuality:'Manual'}</b>
 <span>Effect materials</span><b>{String((diag as any)?.effectMaterials??0)}</b>

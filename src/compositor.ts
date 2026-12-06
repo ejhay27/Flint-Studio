@@ -2,6 +2,7 @@ import {CHANNELS,MATTE_TYPES,EXTRA_BLENDS,extraBlend,type ChannelMatte,type Disp
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
+import {canFusePreviewPass} from './renderInvalidation';
 import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
 import {normalizeDof,type DepthOfField} from './cinematic';
 
@@ -134,6 +135,7 @@ export type RenderOptions = {
 export type CompositorStats = {
   mode: 'direct' | 'composite';
   passes: number;
+  fusedPreviewPasses:number;
   targets: number;
   textureBytes: number;
   spareTargets:number;
@@ -461,6 +463,7 @@ export class FlintCompositor {
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
+    fusedPreviewPasses:0,
     targets: 0,
     textureBytes: 0,
     spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
@@ -815,6 +818,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
+    this.stats.fusedPreviewPasses=0;
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
     this.stats.adjustments = 0;
@@ -935,7 +939,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
 
       // Object passes use hardware premultiplied alpha; the graph uses straight RGBA.
       // Clip here for mask-before, then effects can expand the clipped source.
-      this.composite(layerTex, null, {
+      const fuse=canFusePreviewPass({offscreen:!!opts.offscreen,effects:stackReady(itemEffects),dof:useDof,displacement:item.type==='layer'&&!!item.displacement?.enabled,pin:!!itemPin,mask:hasMask,matte:!!itemMatte,motion:!!blurred,blend:item.blend||'normal'});
+      if(!fuse){this.composite(layerTex, null, {
         mask: hasMask && maskOrder === 'before' && stackReady(itemEffects) ? item.mask! : null,
         premultiplied: !nested,
         opacity: 1,
@@ -944,6 +949,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
         height: opts.height,
       }, tmpTarget);
       layerTex = tmpTarget.rt.texture;
+      }else this.stats.fusedPreviewPasses++;
       if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
@@ -965,6 +971,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       const blend = item.blend || 'normal';
       this.composite(layerTex, acc.rt.texture, {
         mask: compositeMask,
+        premultiplied:fuse&&!nested,
         matteTex,
         matte: itemMatte?.type,
         pin: itemPin || null,

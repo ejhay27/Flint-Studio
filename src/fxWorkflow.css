@@ -41,3 +41,13 @@
 .fx-color-track button{display:flex;align-items:center;gap:5px}
 .fx-color-track span{display:block;width:14px;height:14px;border:1px solid #808080}
 @media(pointer:coarse){.fx-curve-nav button,.fx-curve-keys button,.fx-curve-toggle,.fx-curve-body select,.fx-bezier-fields input{min-height:44px}.fx-curve-nav button{min-width:44px}}
+
+.fx-preset-panel{grid-column:1/-1;min-width:0;margin:6px 0;display:grid;gap:8px}
+.fx-preset-quick{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.fx-preset-quick button{flex:1 1 auto;min-height:32px}
+.fx-preset-body{display:grid;gap:8px;border:1px solid #80808040;border-radius:6px;padding:8px;min-width:0}
+.fx-preset-body label{display:grid;gap:4px;font-size:12px;min-width:0}
+.fx-preset-body select,.fx-preset-body input{width:100%;min-width:0;min-height:32px;box-sizing:border-box}
+.fx-preset-body small{line-height:1.4;overflow-wrap:anywhere;opacity:.75}
+.fx-preset-body button{min-height:32px}
+@media(pointer:coarse){.fx-preset-quick button,.fx-preset-body button,.fx-preset-body select,.fx-preset-body input{min-height:44px}}

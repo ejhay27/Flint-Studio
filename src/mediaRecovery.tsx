@@ -4,10 +4,11 @@ import {AlertTriangle,FolderOpen} from 'lucide-react';
 import type {Project,Layer} from './workspace';
 import {allLayers} from './projectLibrary';
 import {loadAsset} from './audio';
+import {loadMedia} from './projectPackage';
 
 export default function MediaRecovery({project,onReplace}:{project:Project;onReplace:(layer:Layer,file:File)=>Promise<void>}) {
   const [missing,setMissing]=useState<Layer[]>([]),[open,setOpen]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState('');
-  const sources=JSON.stringify(allLayers(project.layers).filter(l=>['image','video','audio'].includes(l.kind)).map(l=>[l.id,l.src,l.assetId]));
+  const sources=JSON.stringify(allLayers(project.layers).filter(l=>['image','video','audio'].includes(l.kind)).map(l=>[l.id,l.src,l.assetId,l.mediaId]));
   useEffect(()=>{
     let alive=true;
     const candidates=allLayers(project.layers).filter(l=>['image','video','audio'].includes(l.kind));
@@ -15,6 +16,7 @@ export default function MediaRecovery({project,onReplace}:{project:Project;onRep
     Promise.all(candidates.map(async l=>{
       if(l.src&&!l.src.startsWith('blob:'))return null;
       if(l.src){try{const r=await fetch(l.src);if(r.ok)return null}catch{}}
+      if(l.mediaId){try{if(await loadMedia(l.mediaId))return null}catch{}}
       if(l.kind==='audio'&&l.assetId){try{if(await loadAsset(l.assetId))return null}catch{}}
       return l;
     })).then(items=>{if(alive)setMissing(items.filter((l):l is Layer=>!!l))});

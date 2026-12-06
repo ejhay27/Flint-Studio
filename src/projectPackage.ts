@@ -1,3 +1,4 @@
+import {normalizeAssets} from './assetCatalog';
 import type {Layer, Project} from './workspace';
 
 const MAGIC='FLINTPK1';
@@ -69,7 +70,9 @@ export async function createProjectPackage(project:Project,read:MediaReader=read
     }
     return {...l,src:undefined,assetId:undefined,mediaId:asset};
   });
-  const manifest=new TextEncoder().encode(JSON.stringify({version:1,project:{...project,layers},assets} satisfies Manifest));
+  const catalog=project.assets?normalizeAssets(project.assets):undefined;
+  if(catalog)for(const entry of catalog){let key=seen.get(entry.mediaId);if(!key){const blob=await read({id:entry.mediaId,kind:entry.kind,mediaId:entry.mediaId,name:entry.name,fileName:entry.name} as Layer);if(!blob)throw Error('Cannot package missing or external media: '+entry.name);if(assets.length>=MAX_ASSETS)throw Error('Too many media assets');key='asset-'+assets.length;seen.set(entry.mediaId,key);assets.push({id:key,size:blob.size,type:blob.type});blobs.push(blob)}entry.mediaId=key}
+  const manifest=new TextEncoder().encode(JSON.stringify({version:1,project:{...project,layers,...(catalog?{assets:catalog}:{})},assets} satisfies Manifest));
   if(manifest.byteLength>MAX_MANIFEST)throw new Error('Project manifest too large');
   const header=new Uint8Array(12);
   header.set(new TextEncoder().encode(MAGIC));
@@ -96,8 +99,10 @@ export async function readProjectPackage(file:Blob,normalize:(v:unknown)=>Projec
     if(isMedia(l)&&!l.src?.startsWith('data:')&&(!l.mediaId||!assets.has(l.mediaId)))throw new Error('Missing packaged asset: '+l.name);
     return l;
   });
+  const catalog=project.assets?normalizeAssets(project.assets):undefined;
+  if(catalog)for(const a of catalog)if(!assets.has(a.mediaId))throw Error('Missing packaged asset: '+a.name);
   const ids=new Map<string,string>();
   for(const [id,blob] of assets)ids.set(id,await write(blob));
   const layers=await mapLayers(project.layers,async l=>isMedia(l)&&!l.src?.startsWith('data:')?{...l,src:undefined,assetId:undefined,mediaId:ids.get(l.mediaId!)}:l);
-  return {...project,layers};
+  return {...project,layers,...(catalog?{assets:catalog.map(a=>({...a,mediaId:ids.get(a.mediaId)!}))}:{})};
 }

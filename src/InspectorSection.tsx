@@ -1,5 +1,7 @@
+import {inspectorGroups,inspectorLabel} from './inspectorNavigation';
+import './inspectorRefinement.css';
 import React,{useEffect,useId,useRef,useState} from 'react';
-import {ChevronDown,ChevronRight} from 'lucide-react';
+import {ChevronDown,ChevronRight,Search,X} from 'lucide-react';
 type HeaderProps={className?:string;children?:React.ReactNode};
 /** Keep all original property controls mounted while collapsed, so temporary
  * input drafts and edit state survive accordion navigation. */
@@ -30,9 +32,16 @@ export function jumpInspector(heading:string){
  requestAnimationFrame(()=>{if(target.isConnected)target.scrollIntoView({block:'start',behavior:'instant' as ScrollBehavior})});
 }
 export function InspectorIndex({sections,onJump}:{sections:string[];onJump:(section:string)=>void}){
- return <div className="inspector-index">
-  <select aria-label="Jump to inspector section" value="" onChange={e=>{if(e.target.value)onJump(e.target.value)}}><option value="">Jump to property…</option>{sections.map(s=><option key={s} value={s}>{s.charAt(0)+s.slice(1).toLowerCase()}</option>)}</select>
+ const [query,setQuery]=useState(''),[actual,setActual]=useState<string[]>([]);const root=useRef<HTMLDivElement>(null);
+ // Read the mounted accordions, so conditional/new sections cannot disappear from navigation.
+ useEffect(()=>{const panel=root.current?.closest('#inspector-panel');if(!panel)return;const sync=()=>{const names=Array.from(panel.querySelectorAll<HTMLElement>('[data-inspector-section]')).map(n=>n.dataset.inspectorSection!).filter(Boolean);setActual(old=>old.join('|')===names.join('|')?old:names)};sync();const observer=new MutationObserver(sync);observer.observe(panel,{childList:true,subtree:true});return()=>observer.disconnect()},[]);
+ const groups=inspectorGroups(actual.length?actual:sections,query),found=groups.flatMap(g=>g.sections);
+ const jump=(name:string)=>{onJump(name);setQuery('')};
+ return <div className="inspector-index inspector-navigation" ref={root}>
+  <div className="inspector-search"><Search size={14} aria-hidden="true"/><input aria-label="Find inspector property" placeholder="Find a property" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&found.length){e.preventDefault();jump(found[0])}if(e.key==='Escape'){e.stopPropagation();setQuery('')}}}/>{query&&<button aria-label="Clear inspector search" onClick={()=>setQuery('')}><X size={14}/></button>}</div>
+  {query.trim()?<div className="inspector-search-results" aria-label="Matching inspector sections">{groups.map(g=><div key={g.name}><small>{g.name}</small>{g.sections.map(name=><button key={name} onClick={()=>jump(name)}>{inspectorLabel(name)}<ChevronRight size={13}/></button>)}</div>)}{!found.length&&<p role="status">No matching sections</p>}</div>:null}
+  <div className="inspector-navigation-row"><select aria-label="Jump to inspector section" value="" onChange={e=>{if(e.target.value)jump(e.target.value)}}><option value="">Browse properties</option>{inspectorGroups(actual.length?actual:sections).map(g=><optgroup label={g.name} key={g.name}>{g.sections.map(name=><option key={name} value={name}>{inspectorLabel(name)}</option>)}</optgroup>)}</select>
   <button aria-label="Collapse all inspector sections" onClick={()=>document.querySelectorAll('#inspector-panel [data-inspector-section]').forEach(el=>el.dispatchEvent(new Event('flint:collapse-section')))}>Collapse</button>
-  <button aria-label="Expand all inspector sections" onClick={()=>document.querySelectorAll('#inspector-panel [data-inspector-section]').forEach(el=>el.dispatchEvent(new Event('flint:expand-section')))}>Expand</button>
+  <button aria-label="Expand all inspector sections" onClick={()=>document.querySelectorAll('#inspector-panel [data-inspector-section]').forEach(el=>el.dispatchEvent(new Event('flint:expand-section')))}>Expand</button></div>
  </div>;
 }

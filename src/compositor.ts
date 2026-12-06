@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {CROSSFADE_PAIR_FRAG,canPairCrossfade} from './transitionCompositing';
 import {FxProfiler,type FxPassProfile} from './fxProfiling';
 import {FINISHING_FRAG,isFinishingShader} from './finishingEffects';
 import {ENERGY_FRAG,isEnergyShader} from './energyEffects';
@@ -78,6 +79,7 @@ export type EffectUniforms = {
 
 export type LayerPass = {
   id: string;
+  crossfadePair?:string;
   objects: THREE.Object3D[];
   opacity?: number;
   blend?: BlendMode;
@@ -168,6 +170,8 @@ export type CompositorStats = {
   maskTextures: number;
   frameMs: number;
   fxProfile:FxPassProfile[];
+  crossfadePairs:number;
+  crossfadeFallbacks:number;
   shaderErrors: string[];
   maxTextureSize: number;
   floatTargets: boolean;
@@ -477,6 +481,7 @@ export class FlintCompositor {
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
   private compMat: THREE.ShaderMaterial;
+  private crossfadeMat:THREE.ShaderMaterial;
   private blitMat: THREE.ShaderMaterial;
   private dofMat:THREE.ShaderMaterial;
   private lensMat:THREE.ShaderMaterial;
@@ -502,7 +507,7 @@ export class FlintCompositor {
     layers: 0,
     adjustments: 0,
     maskTextures: 0,
-    frameMs: 0,fxProfile:[],
+    frameMs: 0,fxProfile:[],crossfadePairs:0,crossfadeFallbacks:0,
     shaderErrors: [],
     maxTextureSize: 2048,
     floatTargets: false,
@@ -536,6 +541,7 @@ export class FlintCompositor {
     );
     this.linear = true;
 
+    this.crossfadeMat=new THREE.ShaderMaterial({uniforms:{tFirst:{value:null},tSecond:{value:null},tDst:{value:null}},vertexShader:QUAD_VERT,fragmentShader:CROSSFADE_PAIR_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.compMat = new THREE.ShaderMaterial({
       uniforms: {
         tLayer: { value: null },
@@ -727,7 +733,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
-    this.compMat.dispose();
+    this.compMat.dispose();this.crossfadeMat.dispose();
     this.blitMat.dispose();this.dofMat.dispose();this.lensMat.dispose();this.displacementMat.dispose();
     this.quad.geometry.dispose();
     this.stats.targets = 0;
@@ -744,7 +750,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
         i.type === 'adjustment' ||
         i.type === 'group' ||
         i.mask ||
-        (i.type === 'layer' && (i.sourceOnly || i.displacement?.enabled || i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
+        (i.type === 'layer' && (i.crossfadePair || i.sourceOnly || i.displacement?.enabled || i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
     );
   }
 
@@ -857,7 +863,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
-    this.stats.fxProfile=[];this.fxProfiler.begin();
+    this.stats.fxProfile=[];this.fxProfiler.begin();this.stats.crossfadePairs=0;this.stats.crossfadeFallbacks=0;
     this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;this.stats.spatialPasses=0;this.stats.spatialBypasses=0;
     if(opts.temporal)this.history.begin(opts.temporal);
     this.stats.maskTextures = 0;
@@ -1005,7 +1011,19 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
       const byId=new Map<string,LayerPass>();
       for(const item of items)if(item.type==='layer')byId.set(item.id,item);
       const swap=()=>{const old=acc;acc=spare;spare=old;};
-    for (const item of items) {
+    for(let index=0;index<items.length;index++){
+      const item=items[index],next=items[index+1];
+      if(item.type==='layer'&&item.crossfadePair){
+        if(next?.type==='layer'&&canPairCrossfade(item,next,useDof)){
+          // Both materials already supply complementary alpha weights. Do not source-over one against the other.
+          this.renderObjects({...opts,always:[]},item.objects,layerRT,0);
+          this.composite(layerRT.rt.texture,null,{premultiplied:true,opacity:1,blend:'normal',width:opts.width,height:opts.height},tmpTarget);
+          this.renderObjects({...opts,always:[]},next.objects,layerRT,0);
+          const u=this.crossfadeMat.uniforms;u.tFirst.value=tmpTarget.rt.texture;u.tSecond.value=layerRT.rt.texture;u.tDst.value=acc.rt.texture;
+          this.drawQuad(this.crossfadeMat,spare);swap();this.stats.crossfadePairs++;this.stats.layers+=2;lastMatteSource=undefined;index++;continue;
+        }
+        this.stats.crossfadeFallbacks++;
+      }
       if (item.type === 'adjustment') {
         if (!stackReady(item.effects)) continue;
         const adjusted = applyEffects(acc.rt.texture, item.effects!,item.id);

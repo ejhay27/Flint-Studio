@@ -121,6 +121,16 @@ test('render graph scheduling: depth groups, mask order, offscreen frames', () =
   assert.equal(comp.stats.maskBeforeEffects, 1);
   assert.equal(comp.stats.targets,5,'effect stack adds only the effect buffer');
 
+  calls.length=0;
+  comp.render({scene,camera:cam,width:1920,height:1080,background:null,offscreen:true,items:[{type:'layer',id:'a',objects:[A],crossfadePair:'t'},{type:'layer',id:'b',objects:[B],crossfadePair:'t'}]});
+  assert.equal(comp.stats.crossfadePairs,1);
+  assert.equal(comp.stats.crossfadeFallbacks,0);
+  assert.equal(comp.stats.targets,4,'crossfade reuses existing targets');
+  assert.deepEqual(calls,['scene:A','quad','scene:B','quad']);
+  calls.length=0;
+  comp.render({scene,camera:cam,width:1920,height:1080,background:null,offscreen:true,items:[{type:'layer',id:'a',objects:[A],crossfadePair:'t'},{type:'layer',id:'b',objects:[B],crossfadePair:'t',blend:'screen'}]});
+  assert.equal(comp.stats.crossfadePairs,0);
+  assert.equal(comp.stats.crossfadeFallbacks,2);
   calls.length = 0;
   const layered = comp.render({ scene, camera: cam, width: 3840, height: 2160, background: null, offscreen: true, items: [{ type: 'layer', id: 'a', objects: [A] }] });
   assert.equal(layered, true);

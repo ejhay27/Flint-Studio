@@ -30,3 +30,38 @@ Journal unit tests cover malformed records, size limits, inaccessible
 storage, transient URL stripping and token-safe deletion. Native lifecycle,
 GPU context restore, import/recovery with original media, storage exhaustion,
 and interrupted codec exports still require device tests. See [release candidate gate](release-candidate.md) for the latest verified baseline, artifact report and remaining checks. No production signing, store release, or physical-device verification has been performed.
+
+## Physical-device diagnostic protocol
+
+Install the standalone debug APK from the same candidate commit on a test phone
+or tablet. Record the build commit and APK SHA-256 from its artifact report.
+With Android platform-tools (ADB) and Node.js installed, authorize USB debugging
+on the test device and use `adb devices` to identify the intended target.
+Open Flint and run:
+
+```sh
+node scripts/android-device-snapshot.mjs SERIAL idle
+node scripts/android-device-snapshot.mjs SERIAL editing
+node scripts/android-device-snapshot.mjs SERIAL post-export
+node scripts/android-device-snapshot.mjs SERIAL resumed
+node scripts/android-device-snapshot.mjs SERIAL idle-after
+```
+
+Run each command at the corresponding point in a manual session, not all at
+once. Use the same fixed test project on each device: imported video and image,
+audio, several layers, masks, keyframes and effects. Repeat playback, export
+at 1080p30, switch projects, background/resume, and reopen after a normal app
+restart. Record crashes, visual glitches, editing responsiveness, export time,
+output duration/sync, and recovery outcomes separately. Do not deliberately
+exhaust storage on a personal device.
+
+The script writes timestamped, uniquely named report folders under the host
+temporary directory (or an optional output parent directory). It captures
+Android app/system memory, app version, device model and Android UI frame
+statistics without resetting counters or modifying the app. An incomplete
+snapshot or changed app PID returns a failure exit status. Check reports
+locally before sharing them. Compare like-for-like samples from the same build
+and device; PSS/RSS snapshots are not peak usage, and Android UI frame data
+does not establish WebGL rendering FPS. Use dedicated profiling tools for
+peak and renderer-specific measurements. This protocol is not itself proof
+of physical-device testing or a production readiness certificate.

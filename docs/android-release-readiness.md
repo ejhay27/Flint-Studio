@@ -29,8 +29,4 @@ older than 24 hours. It never deletes user-selected output documents.
 Journal unit tests cover malformed records, size limits, inaccessible
 storage, transient URL stripping and token-safe deletion. Native lifecycle,
 GPU context restore, import/recovery with original media, storage exhaustion,
-and interrupted codec exports still require device tests. Last confirmed
-APK build: run 47516574947, 188 unit tests and Rust WASM ABI passed.
-Newer Android and touch jobs were cancelled by successive commits; latest
-changes must pass a fresh CI run before release. No production signing,
-Play release, or physical-device verification has been performed.
+and interrupted codec exports still require device tests. See [release candidate gate](release-candidate.md) for the latest verified baseline, artifact report and remaining checks. No production signing, store release, or physical-device verification has been performed.

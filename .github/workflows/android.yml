@@ -7,6 +7,7 @@ on:
       - 'native/**'
       - 'scripts/install-native-core.mjs'
       - 'scripts/android-alpha-smoke.sh'
+      - 'scripts/apk-report.mjs'
       - 'package*.json'
       - '.github/workflows/android.yml'
   workflow_dispatch:
@@ -56,6 +57,15 @@ jobs:
           else
             exit 1
           fi
+      - name: Measure and fingerprint the standalone debug APK
+        run: node scripts/apk-report.mjs android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "${GITHUB_SHA}" android-apk-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flint-Android-installable-debug
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android-apk-report.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

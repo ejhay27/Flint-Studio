@@ -11,7 +11,9 @@ export function EffectCurveEditor(p:Props){
  if(!param)return null;
  if(!open)return <div className="fx-curve-editor"><button className="fx-curve-toggle" aria-expanded={false} onClick={()=>setOpen(true)}>Edit parameter curves</button></div>;
  const first=p.start,last=Math.max(first,p.start+p.duration-1),span=Math.max(1,last-first);
- const frame=Math.round(p.frame),track=fxTrack(p.effect,param.key).filter(k=>k.frame>=first&&k.frame<=last);
+ const track=fxTrack(p.effect,param.key).filter(k=>k.frame>=first&&k.frame<=last);
+ const exact=track.find(k=>Math.abs(k.frame-p.frame)<1e-7),frame=exact?.frame??Math.round(p.frame);
+ const frameLabel=(f:number)=>Number(f.toFixed(3))+'f';
  const current=track.find(k=>k.frame===frame),prev=track.slice().reverse().find(k=>k.frame<frame),next=track.find(k=>k.frame>frame);
  const active=!!current&&!!next,curve=normalizeFxCurve(current?.curves?.[param.key]);
  const numeric=typeof param.initial==='number',sample=(f:number)=>animatedEffectParams(p.effect,f)[param.key]??param.initial;
@@ -34,8 +36,8 @@ export function EffectCurveEditor(p:Props){
  <path className="fx-curve-path" d={path}/>
  {track.map((k,index)=><g key={index}><circle cx={x(k.frame)} cy={y(Number(k.params[param.key]))} r={12} fill="transparent" className="fx-curve-point" onPointerDown={event=>{if(p.locked||event.button!==0)return;const r=event.currentTarget.ownerSVGElement!.getBoundingClientRect();if(!r.width||!r.height)return;p.onGesture(event,(ev,base)=>{const sx=clamp((ev.clientX-r.left)/r.width*W,L,R),sy=clamp((ev.clientY-r.top)/r.height*H,T,B);const at=first+(sx-L)/(R-L)*span;let value=min+(B-sy)/(B-T)*(max-min);if(param.step&&param.step>=1)value=Math.round(value/param.step)*param.step;return moveFxKey(base,param.key,k.frame,at,clamp(value,min,max),first,last)})}}/><circle cx={x(k.frame)} cy={y(Number(k.params[param.key]))} r={4.5} className="fx-curve-knob" pointerEvents="none"/></g>)}
  <text x={L} y={H-8}>{(first/p.fps).toFixed(2)}s</text><text x={R} y={H-8} textAnchor="end">{(last/p.fps).toFixed(2)}s</text>
- </svg>:<div className="fx-color-track">{track.map(k=><button key={k.frame} aria-label={'Color key '+k.frame} onClick={()=>p.onSeek(k.frame)}><span style={{background:String(k.params[param.key])}}/>{k.frame}f</button>)}</div>}
- <div className="fx-curve-keys">{track.map(k=><button key={k.frame} aria-pressed={k.frame===frame} onClick={()=>p.onSeek(k.frame)}>{k.frame}f</button>)}</div>
+ </svg>:<div className="fx-color-track">{track.map(k=><button key={k.frame} aria-label={'Color key '+k.frame} onClick={()=>p.onSeek(k.frame)}><span style={{background:String(k.params[param.key])}}/>{frameLabel(k.frame)}</button>)}</div>}
+ <div className="fx-curve-keys">{track.map(k=><button key={k.frame} aria-pressed={k.frame===frame} onClick={()=>p.onSeek(k.frame)}>{frameLabel(k.frame)}</button>)}</div>
  <label>Outgoing easing <select aria-label="Effect outgoing easing" value={curve.mode} disabled={!active||p.locked} onChange={e=>p.onEdit(f=>setFxCurve(f,param.key,frame,{mode:e.target.value as FxCurveMode}))}>{FX_CURVE_MODES.map(m=><option key={m} value={m}>{labels[m]}</option>)}</select></label>
  {curve.mode==='bezier'&&active&&<div className="fx-bezier-fields">{['X1','Y1','X2','Y2'].map((label,i)=><label key={label}>{label}<input type="number" min={0} max={1} step={.01} disabled={p.locked} value={curve.handles![i]} onChange={e=>{const value=Number(e.target.value);if(!Number.isFinite(value))return;const handles=[...curve.handles!] as [number,number,number,number];handles[i]=clamp(value,0,1);p.onEdit(f=>setFxCurve(f,param.key,frame,{mode:'bezier',handles}))}}/></label>)}</div>}
  <small>{active?'Easing controls the segment from this key to the next.':current?'Last key has no outgoing segment.':'Select or add a key to change its outgoing easing.'}</small>

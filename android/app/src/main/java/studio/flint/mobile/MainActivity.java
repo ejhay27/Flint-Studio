@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
@@ -37,6 +38,15 @@ public final class MainActivity extends Activity {
     private NativeVideoBridge videoBridge;
     private NativeSourceBridge sourceBridge;
     private boolean destroyed;
+    private PowerManager power;
+    private PowerManager.OnThermalStatusChangedListener thermalListener;
+    private void publishThermalStatus(int status){
+        if(web==null||destroyed||status<0||status>6)return;
+        web.evaluateJavascript("window.flintThermalStatus="+status+";window.dispatchEvent(new Event('flint:thermal'));",null);
+    }
+    private void publishCurrentThermalStatus(){
+        if(Build.VERSION.SDK_INT>=29&&power!=null)try{publishThermalStatus(power.getCurrentThermalStatus());}catch(RuntimeException ignored){}
+    }
     private static final class SaveSession {
         final long size;
         final String id;
@@ -103,6 +113,7 @@ public final class MainActivity extends Activity {
                     return new WebResourceResponse("text/plain","UTF-8",404,"Not found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
                 return null;
             }
+            @Override public void onPageFinished(WebView v,String url){super.onPageFinished(v,url);if(web==v&&isLocal(Uri.parse(url)))publishCurrentThermalStatus();}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !isLocal(r.getUrl());}
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 // A crashed WebView must be detached and destroyed, not reused.
@@ -154,6 +165,13 @@ public final class MainActivity extends Activity {
                 });
         } else {
             Toast.makeText(this,"Update Android System WebView for file export support.",Toast.LENGTH_LONG).show();
+        }
+        if(Build.VERSION.SDK_INT>=29){
+            power=(PowerManager)getSystemService(POWER_SERVICE);
+            if(power!=null)try{
+                thermalListener=this::publishThermalStatus;
+                power.addThermalStatusListener(getMainExecutor(),thermalListener);
+            }catch(RuntimeException ignored){thermalListener=null;}
         }
         web.loadUrl(ORIGIN+"/index.html");
     }
@@ -261,9 +279,11 @@ public final class MainActivity extends Activity {
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:"+(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL&&level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)+"}}))",null);}}
     @Override public void onLowMemory(){super.onLowMemory();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:true}}))",null);}}
     @Override protected void onPause(){checkpoint();super.onPause();if(web!=null)web.onPause();}
-    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();publishCurrentThermalStatus();}
     @Override protected void onDestroy(){
         destroyed=true;
+        if(Build.VERSION.SDK_INT>=29&&power!=null&&thermalListener!=null)try{power.removeThermalStatusListener(thermalListener);}catch(RuntimeException ignored){}
+        thermalListener=null;
         if(videoBridge!=null)videoBridge.close();
         if(sourceBridge!=null)sourceBridge.close();
         if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}

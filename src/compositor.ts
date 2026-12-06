@@ -10,6 +10,7 @@ import {ADVANCED_BLUR_FRAG,isAdvancedBlurShader,blurTapCount} from './advancedBl
 import {SPATIAL_FRAG,isSpatialShader,canUseSpatialDepth} from './spatialEffects';
 import {LIGHT_WRAP_FRAG,isBackdropWrap} from './compositingEffects';
 import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
+import {planTargetSize,targetBudget,type TargetNeeds} from './renderTargetBudget';
 import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
 import {normalizeDof,type DepthOfField} from './cinematic';
 
@@ -152,6 +153,9 @@ export type CompositorStats = {
   spatialBypasses:number;
   targets: number;
   textureBytes: number;
+  targetBudgetBytes:number;
+  targetTotalBytes:number;
+  targetScale:number;
   spareTargets:number;
   spareTextureBytes:number;
   targetAllocations:number;
@@ -482,13 +486,14 @@ export class FlintCompositor {
   private maxTextureSize = 2048;
   private directFrames=0;
   private targetPool:SpareResourcePool<Target>;
+  private mobile:boolean;
 
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
     fusedPreviewPasses:0,matteSourceReuses:0,temporalSlots:0,temporalBytes:0,temporalBypasses:0,spatialPasses:0,spatialBypasses:0,
     targets: 0,
-    textureBytes: 0,
+    textureBytes: 0,targetBudgetBytes:0,targetTotalBytes:0,targetScale:1,
     spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
     layers: 0,
     adjustments: 0,
@@ -503,7 +508,7 @@ export class FlintCompositor {
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
-    const mobile=typeof location!=='undefined'&&location.origin==='https://appassets.androidplatform.net';
+    const mobile=typeof location!=='undefined'&&location.origin==='https://appassets.androidplatform.net'||typeof navigator!=='undefined'&&/Android|iPhone|iPad/i.test(navigator.userAgent);this.mobile=mobile;
     this.targetPool=new SpareResourcePool<Target>((mobile?16:32)*1024*1024,8,t=>this.disposeTarget(t));
     this.history=new TemporalHistory<Target>((mobile?16:32)*1024*1024,(w,h)=>this.makeTarget(w,h,false),t=>this.disposeTarget(t));
     this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
@@ -609,14 +614,14 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const active=[this.a,this.b,this.layerRT,this.matteRT,this.fxRT,this.tmpRT,this.motionRT,...this.nestedTargets.flat()].filter((t):t is Target=>t!==null);
     this.stats.targets=active.length;this.stats.textureBytes=active.reduce((n,t)=>n+targetBytes(t.w,t.h,t.depth),0);
     this.stats.spareTargets=this.targetPool.size;this.stats.spareTextureBytes=this.targetPool.bytes;
-    this.stats.temporalSlots=this.history.size;this.stats.temporalBytes=this.history.bytes;this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
+    this.stats.temporalSlots=this.history.size;this.stats.temporalBytes=this.history.bytes;this.stats.targetTotalBytes=this.stats.textureBytes+this.stats.spareTextureBytes+this.stats.temporalBytes;this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
   }
-  private ensureSize(w: number, h: number, quality: number, sampleDepth=false) {
-    const cap = Math.min(this.maxTextureSize, 4096);
-    const scale = Math.min(quality, cap / Math.max(w, h));
-    const tw = Math.max(2, Math.round(w * scale));
-    const th = Math.max(2, Math.round(h * scale));
+  private ensureSize(tw:number,th:number,sampleDepth:boolean,needs:TargetNeeds) {
     const same=(t:Target|null)=>t&&t.w===tw&&t.h===th;
+    // Retire absent optional buffers immediately, rather than reserving them for every project.
+    if(!needs.matte&&this.matteRT){this.disposeTarget(this.matteRT);this.matteRT=null}
+    if(!needs.effects&&this.fxRT){this.disposeTarget(this.fxRT);this.fxRT=null}
+    if(!needs.motion&&this.motionRT){this.disposeTarget(this.motionRT);this.motionRT=null}
     if(!same(this.a)||!same(this.b)){
       this.retireTarget(this.a);this.retireTarget(this.b);this.a=this.b=null;
       this.a=this.makeTarget(tw,th,false);this.b=this.makeTarget(tw,th,false);
@@ -624,8 +629,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     if(!same(this.layerRT)||this.layerRT!.sampleDepth!==sampleDepth){
       this.retireTarget(this.layerRT);this.layerRT=null;this.layerRT=this.makeTarget(tw,th,true,sampleDepth);
     }
-    if(!same(this.matteRT)){this.retireTarget(this.matteRT);this.matteRT=null;this.matteRT=this.makeTarget(tw,th,true)}
-    if(!same(this.fxRT)){this.retireTarget(this.fxRT);this.fxRT=null;this.fxRT=this.makeTarget(tw,th,false)}
+    if(needs.matte&&!same(this.matteRT)){this.retireTarget(this.matteRT);this.matteRT=null;this.matteRT=this.makeTarget(tw,th,true)}
+    if(needs.effects&&!same(this.fxRT)){this.retireTarget(this.fxRT);this.fxRT=null;this.fxRT=this.makeTarget(tw,th,false)}
     if(!same(this.tmpRT)){this.retireTarget(this.tmpRT);this.tmpRT=null;this.tmpRT=this.makeTarget(tw,th,false)}
     if(this.motionRT&&!same(this.motionRT)){this.retireTarget(this.motionRT);this.motionRT=null}
     this.updateTargetStats();
@@ -887,23 +892,36 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
 
     this.directFrames=0;
     if(opts.offscreen&&Math.max(opts.width,opts.height)>Math.min(this.maxTextureSize,4096)){this.stats.shaderErrors.push('Requested export exceeds the GPU texture limit. Choose a lower resolution.');return false}
-    const depthOf=(items:RenderItem[]):number=>items.reduce((d,i)=>Math.max(d,i.type==='group'&&i.children?.length?1+depthOf(i.children):0),0);
-    const depth=depthOf(opts.items);
-    const budget=64*1024*1024;
-    let scale=opts.offscreen?1:Math.max(Number.EPSILON,Math.min(1,opts.scale??1));
-    const cappedScale=Math.min(scale,Math.min(this.maxTextureSize,4096)/Math.max(opts.width,opts.height));
+    const needs:TargetNeeds={matte:false,effects:useDof,motion:false,temporal:false,depth:0};
+    const inspect=(items:RenderItem[],level:number)=>{
+      needs.depth=Math.max(needs.depth,level);
+      for(const item of items){
+        if(stackReady(item.effects)){needs.effects=true;needs.temporal ||= !!item.effects?.types.slice(0,item.effects.count).some(isTemporalShader)}
+        if(item.type==='layer'){
+          needs.matte ||= !!item.matte||!!item.displacement?.enabled;
+          needs.effects ||= !!item.displacement?.enabled;
+          needs.motion ||= !!item.motionSamples&&item.motionSamples.length>=2;
+        }else if(item.type==='group'&&item.children?.length)inspect(item.children,level+1);
+      }
+    };
+    inspect(opts.items,0);const depth=needs.depth;
     if(depth>3){this.stats.shaderErrors.push('Isolated group nesting exceeds 3 levels.');return false}
-    if(depth&&Math.round(opts.width*cappedScale)*Math.round(opts.height*cappedScale)*8*depth>budget){
-      if(opts.offscreen){this.stats.shaderErrors.push('Nested group render exceeds 64 MiB accumulation budget. Export at a lower resolution.');return false}
-      scale=Math.min(scale,Math.sqrt(budget/(opts.width*opts.height*8*depth))*.99);
-    }
-    this.ensureSize(opts.width,opts.height,scale,useDof||useSpatial);
+    const budget=targetBudget(this.mobile,!!opts.offscreen),reserve=needs.temporal&&opts.temporal?(this.mobile?16:32)*1024*1024:0;
+    this.stats.targetBudgetBytes=budget;
+    const plan=planTargetSize(opts.width,opts.height,opts.offscreen?1:opts.scale??1,this.maxTextureSize,budget,needs,reserve,!!opts.offscreen);
+    if(!plan){this.stats.shaderErrors.push('Render target memory budget exceeded. Lower export resolution or simplify the composition.');return false}
+    this.stats.targetScale=Math.min(plan.width/opts.width,plan.height/opts.height);
+    if(!needs.temporal)this.history.clear();
+    // Clear stale spares before allocating a different resolution if the budget is tight.
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
+    this.ensureSize(plan.width,plan.height,useDof||useSpatial,needs);
     const tw=this.a!.w,th=this.a!.h;
     if(this.nestedTargets.some(pair=>pair[0].w!==tw||pair[0].h!==th)){
       this.nestedTargets.forEach(pair=>pair.forEach(t=>this.retireTarget(t)));this.nestedTargets=[];
     }
     while(this.nestedTargets.length>depth)this.nestedTargets.pop()!.forEach(t=>this.retireTarget(t));
     while(this.nestedTargets.length<depth)this.nestedTargets.push([this.makeTarget(tw,th,false),this.makeTarget(tw,th,false)]);
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
     this.updateTargetStats();
     const a = this.a!,
       b = this.b!,
@@ -1067,6 +1085,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     let acc=renderItems(opts.items,0,[a,b],opts.background);
     if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
     if(opts.temporal)this.history.end();
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
     this.updateTargetStats();
     this.lastResult = acc;
     if (opts.offscreen) {

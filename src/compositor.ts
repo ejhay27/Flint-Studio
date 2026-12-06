@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
 import {canFusePreviewPass} from './renderInvalidation';
+import {ADVANCED_BLUR_FRAG,isAdvancedBlurShader,blurTapCount} from './advancedBlurEffects';
 import {SPATIAL_FRAG,isSpatialShader,canUseSpatialDepth} from './spatialEffects';
 import {LIGHT_WRAP_FRAG,isBackdropWrap} from './compositingEffects';
 import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
@@ -452,6 +453,7 @@ export class FlintCompositor {
   private temporalMat:THREE.ShaderMaterial;
   private lightWrapMat:THREE.ShaderMaterial;
   private spatialMat:THREE.ShaderMaterial;
+  private advancedBlurMat:THREE.ShaderMaterial;
   private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
@@ -500,6 +502,7 @@ export class FlintCompositor {
     this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.lightWrapMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tBackdrop:{value:null},uParams:{value:new THREE.Vector4()}},vertexShader:QUAD_VERT,fragmentShader:LIGHT_WRAP_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.spatialMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uClip:{value:new THREE.Vector2()},uPerspective:{value:true},uMode:{value:108}},vertexShader:QUAD_VERT,fragmentShader:SPATIAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.advancedBlurMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uAspect:{value:1},uMode:{value:115},uTaps:{value:24}},vertexShader:QUAD_VERT,fragmentShader:ADVANCED_BLUR_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -717,7 +720,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
-    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();this.advancedBlurMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
     for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
@@ -908,6 +911,10 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
         const type=fx.types[i];
+        if(isAdvancedBlurShader(type)){
+          const u=this.advancedBlurMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uAspect.value=tw/th;u.uMode.value=type;u.uTaps.value=blurTapCount(!!opts.offscreen,Math.min(tw/opts.width,th/opts.height));
+          this.drawQuad(this.advancedBlurMat,out);texture=out.rt.texture;continue;
+        }
         if(isSpatialShader(type)){
           // Original surface depth remains aligned only before image-space effects.
           if(!depthTexture||!depthCamera||!canUseSpatialDepth({webgl2:this.renderer.capabilities.isWebGL2,camera:true,flattened:false,motionBlurred:false,slot:i})){this.stats.spatialBypasses++;if(opts.offscreen)throw Error('Spatial FX requires a depth-writing layer and must be first in its effect stack.');continue}

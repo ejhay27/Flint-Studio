@@ -28,3 +28,9 @@
   .clip-block.active .clip-start-handle::after { content:''; position:absolute; height:16px; width:2px; background:var(--signal-ink); left:10px; top:14px; }
   .timeline-options button { min-height:44px; }
 }
+
+/* Group disclosure is view-only; rows retain synchronized timeline geometry. */
+.group-indent { flex:none; min-width:0; pointer-events:none; }
+.track-name .group-disclosure,.media-layer-row .group-disclosure { flex:none; display:inline-grid; place-items:center; width:28px; min-width:28px; height:32px; padding:0; background:transparent; color:inherit; border:0; }
+.group-disclosure:focus-visible { outline:2px solid var(--signal); outline-offset:-2px; }
+@media(pointer:coarse){.track-name .group-disclosure,.media-layer-row .group-disclosure { min-height:44px; height:44px; }}

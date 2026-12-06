@@ -5,3 +5,7 @@ import './mobile.css';
 import './desktop.css';
 
 import './timeline.css';
+
+import './polish.css';
+
+import './vectorNodes.css';

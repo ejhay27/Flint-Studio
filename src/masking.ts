@@ -1,3 +1,5 @@
+import {matteCoverage,type ChannelMatte} from './advancedCompositing';
+import {evaluatedMask,maskCompositeOperation,type MaskPropertyKey,type MaskTrackKey} from './maskProperties';
 /* Flint Studio — Phase 6 masking engine.
  * All mask maths here operate on real pixels: paths are rasterised to alpha
  * canvases, combined with boolean operations, feathered with a separable box
@@ -19,6 +21,7 @@ export type MaskPathKey = {
   easing?: string;
   handleIn?: number;
   handleOut?: number;
+  generated?: boolean;
 };
 
 export type Mask = {
@@ -43,6 +46,10 @@ export type Mask = {
   closed: boolean;
   frozen?: boolean;
   brush?: BrushMask;
+  propertyKeys?: MaskPropertyKey[];
+  propertyEasing?: string;
+  trackKeys?: MaskTrackKey[];
+  trackingEnabled?: boolean;
 };
 
 export type CornerPin = {
@@ -54,7 +61,7 @@ export type CornerPin = {
   keys?: { frame: number; tl: { x: number; y: number }; tr: { x: number; y: number }; br: { x: number; y: number }; bl: { x: number; y: number } }[];
 };
 
-export type MatteType = 'alpha' | 'alpha-inverted' | 'luminance' | 'luminance-inverted';
+export type MatteType = ChannelMatte;
 export type TrackMatte = { sourceId: string; type: MatteType };
 
 let uid = 0;
@@ -258,7 +265,7 @@ export function maskPathAt(mask: Mask, frame: number): { points: MaskPoint[]; cl
   if (frame >= last.frame) return { points: last.points, closed: last.closed ?? mask.closed };
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i], b = keys[i + 1];
-    if (frame >= a.frame && frame <= b.frame) {
+    if (frame >= a.frame && frame < b.frame) {
       const t = easeFn(Math.max(0, Math.min(1, (frame - a.frame) / Math.max(1, b.frame - a.frame))), a.easing);
       const ca = a.closed ?? mask.closed, cb = b.closed ?? mask.closed;
       if (a.points.length === b.points.length) {
@@ -321,7 +328,7 @@ function blurAlpha(ctx: CanvasRenderingContext2D, w: number, h: number, radiusX:
 }
 
 function boxPass(d: Uint8ClampedArray, w: number, h: number, radius: number, horizontal: boolean) {
-  const r = Math.max(1, radius);
+  const r = Math.min(Math.max(1, radius),Math.max(w,h));
   const len = horizontal ? w : h;
   const outer = horizontal ? h : w;
   const stride = horizontal ? 4 : w * 4;
@@ -359,7 +366,7 @@ export type MaskRasterOptions = {
  * Boolean operations are applied in list order using canvas compositing.
  */
 export function rasterizeMasks(masks: Mask[], opts: MaskRasterOptions): HTMLCanvasElement | null {
-  const active = (masks || []).filter(m => m && m.enabled && m.opacity > 0);
+  const active = (masks || []).filter(m => m && m.enabled).map(m=>evaluatedMask(m,opts.frame)).filter(m=>m.opacity>0);
   if (!active.length) return null;
   const res = Math.max(0.25, Math.min(1, opts.scale ?? 0.5));
   const w = Math.max(8, Math.round(opts.width * res));
@@ -386,22 +393,23 @@ export function rasterizeMasks(masks: Mask[], opts: MaskRasterOptions): HTMLCanv
     } else {
     // Build path in composition space then transform about the mask origin.
     const path = buildMaskPath(points, closed);
-    const cx = (mask.x || 0) * k, cy = (mask.y || 0) * k;
+    const cx = mask.x || 0, cy = mask.y || 0;
     const sc = mask.scale || 1;
     const rot = ((mask.rotation || 0) * Math.PI) / 180;
     lctx.save();
     // mask rotation/scale pivot on the mask's own centre
     let px = 0, py = 0;
     for (const p of points) { px += p.x; py += p.y; }
-    px = (px / points.length) * k;
-    py = (py / points.length) * k;
+    px /= points.length;
+    py /= points.length;
+    lctx.scale(k,h/opts.height);
     lctx.translate(px + cx, py + cy);
     lctx.rotate(rot);
     lctx.scale(sc, sc);
     lctx.translate(-px, -py);
     lctx.fillStyle = '#fff';
     lctx.lineJoin = 'round';
-    const expand = mask.expansion * k;
+    const expand = mask.expansion / Math.max(.01,Math.abs(sc));
     if (expand > 0) {
       lctx.lineWidth = Math.max(0.1, expand * 2);
       lctx.strokeStyle = '#fff';
@@ -449,40 +457,15 @@ export function rasterizeMasks(masks: Mask[], opts: MaskRasterOptions): HTMLCanv
       lctx.globalCompositeOperation = 'source-over';
     }
 
-    const skip = first && (mask.mode === 'subtract' || mask.mode === 'intersect');
-    first = false;
-    if (!skip) {
-      if (mask.mode === 'exclude' || mask.mode === 'difference') {
-        // Symmetric difference implemented explicitly: (A ∪ B) − (A ∩ B)
-        const union = scratchCanvas(w, h);
-        const uctx = union.getContext('2d');
-        const inter = scratchCanvas(w, h);
-        const ictx = inter.getContext('2d');
-        if (uctx && ictx) {
-          uctx.setTransform(1, 0, 0, 1, 0, 0); uctx.clearRect(0, 0, w, h);
-          uctx.drawImage(out, 0, 0); uctx.drawImage(layer, 0, 0);
-          ictx.setTransform(1, 0, 0, 1, 0, 0); ictx.clearRect(0, 0, w, h);
-          ictx.drawImage(layer, 0, 0);
-          ictx.globalCompositeOperation = 'destination-in';
-          ictx.drawImage(out, 0, 0);
-          uctx.globalCompositeOperation = 'destination-out';
-          uctx.drawImage(inter, 0, 0);
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.globalCompositeOperation = 'copy';
-          ctx.drawImage(union, 0, 0);
-        }
-        releaseCanvas(union); releaseCanvas(inter);
-      } else {
-        if (mask.mode === 'subtract') ctx.globalCompositeOperation = 'destination-out';
-        else if (mask.mode === 'intersect') ctx.globalCompositeOperation = 'destination-in';
-        else ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(layer, 0, 0);
-      }
-    }
+    if(first&&(mask.mode==='subtract'||mask.mode==='intersect')){ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h)}
+    first=false;
+    ctx.globalCompositeOperation=maskCompositeOperation(mask.mode);
+    ctx.drawImage(layer,0,0);
     ctx.globalCompositeOperation = 'source-over';
     releaseCanvas(layer);
   }
 
+  if(first){releaseCanvas(out);return null}
   return out;
 }
 
@@ -507,35 +490,9 @@ export function buildMatteCanvas(source: HTMLCanvasElement, type: MatteType): HT
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(source, 0, 0);
-  const lum = type === 'luminance' || type === 'luminance-inverted';
-  if (lum) {
-    const img = ctx.getImageData(0, 0, w, h);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (!d[i + 3]) continue;
-      const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-      d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
-      d[i + 3] = Math.round(d[i + 3] * l);
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  if (type === 'alpha-inverted' || type === 'luminance-inverted') {
-    const inv = scratchCanvas(w, h);
-    const ictx = inv.getContext('2d');
-    if (ictx) {
-      ictx.setTransform(1, 0, 0, 1, 0, 0);
-      ictx.clearRect(0, 0, w, h);
-      ictx.fillStyle = '#fff';
-      ictx.fillRect(0, 0, w, h);
-      ictx.globalCompositeOperation = 'destination-out';
-      ictx.drawImage(out, 0, 0);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = 'copy';
-      ctx.drawImage(inv, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-      releaseCanvas(inv);
-    }
-  }
+  const img=ctx.getImageData(0,0,w,h),d=img.data;
+  for(let i=0;i<d.length;i+=4){const v=matteCoverage([d[i]/255,d[i+1]/255,d[i+2]/255,d[i+3]/255],type);d[i]=d[i+1]=d[i+2]=255;d[i+3]=Math.round(v*255)}
+  ctx.putImageData(img,0,0);
   return out;
 }
 
@@ -704,6 +661,22 @@ export function bakeMaskKey(mask: Mask, frame: number): Mask {
   return { ...mask, keys: keys.sort((a, b) => a.frame - b.frame) };
 }
 
+/** Commit an edited path at the current frame without rebaking stale interpolation. */
+export function editMaskPath(mask: Mask, frame: number, points: MaskPoint[], autoKey: boolean): Mask {
+  const edited = points.map(p => ({ ...p }));
+  if (!autoKey || !mask.keys.length) return { ...mask, points: edited };
+  const previous = mask.keys.find(k => k.frame === frame);
+  const closed = maskPathAt(mask, frame).closed;
+  const key: MaskPathKey = { ...previous, frame, points: edited, closed, ...(previous?.generated?{generated:false}:{}) };
+  return { ...mask, keys: [...mask.keys.filter(k => k.frame !== frame), key].sort((a,b) => a.frame-b.frame) };
+}
+
+/** Convert a screen-sized control radius into unscaled mask coordinates. */
+export function maskScreenRadius(pixels: number, cssWidth: number, compositionWidth: number, maskScale: number): number {
+  const ratio = Math.max(.0001, cssWidth / Math.max(1, compositionWidth) * Math.abs(maskScale || 1));
+  return pixels / ratio;
+}
+
 export function cloneMask(mask: Mask): Mask {
   return {
     ...mask,
@@ -711,6 +684,7 @@ export function cloneMask(mask: Mask): Mask {
     name: `${mask.name} copy`,
     points: mask.points.map(p => ({ ...p })),
     keys: mask.keys.map(k => ({ ...k, points: k.points.map(p => ({ ...p })) })),
+    propertyKeys:mask.propertyKeys?.map(k=>({...k})),trackKeys:mask.trackKeys?.map(k=>({...k})),
     ...(mask.brush ? { brush: {
       base: mask.brush.base,
       strokes: mask.brush.strokes.map(s => ({ ...s, points: s.points.map(p => ({ ...p })) })),

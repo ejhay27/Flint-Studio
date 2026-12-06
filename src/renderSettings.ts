@@ -1,3 +1,4 @@
+import {normalizeShutter} from './cinematic';
 /**
  * Render settings and deterministic frame/timebase maths shared by the
  * preview, the export driver and the tests. Pure functions only: no DOM,
@@ -26,6 +27,8 @@ export type ExportSettings = {
   quality: RenderQuality;
   transparent: boolean;
   includeAudio: boolean;
+  shutterAngle?: number;
+  shutterSamples?: number;
   /** Inclusive frame range in composition frames. */
   startFrame: number;
   endFrame: number | null;
@@ -41,6 +44,8 @@ export const defaultExportSettings = (width: number, height: number, fps: number
   quality: 'high',
   transparent: false,
   includeAudio: true,
+  shutterAngle: 0,
+  shutterSamples: 4,
   startFrame: 0,
   endFrame: null,
 });
@@ -54,7 +59,7 @@ export function normaliseExportSettings(s: ExportSettings, project: { width: num
   const start = Math.max(0, Math.min(totalFrames - 1, Math.round(s.startFrame)));
   const end = s.endFrame === null ? totalFrames - 1 : Math.max(start, Math.min(totalFrames - 1, Math.round(s.endFrame)));
   const fps = FRAME_RATES.reduce((best, r) => (Math.abs(r - s.fps) < Math.abs(best - s.fps) ? r : best), FRAME_RATES[0]);
-  return { ...s, width: w, height: h, fps, startFrame: start, endFrame: end };
+  return { ...s, ...normalizeShutter(s.shutterAngle,s.shutterSamples), width: w, height: h, fps, startFrame: start, endFrame: end };
 }
 
 export function applyPreset(s: ExportSettings, preset: ResolutionPreset): ExportSettings {

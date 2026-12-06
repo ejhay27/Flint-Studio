@@ -1,5 +1,19 @@
+import {CHANNELS,MATTE_TYPES,EXTRA_BLENDS,extraBlend,type ChannelMatte,type Displacement} from './advancedCompositing';
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
+import {parseCube} from './cubeLut';
+import {canFusePreviewPass} from './renderInvalidation';
+import {FxProfiler,type FxPassProfile} from './fxProfiling';
+import {FINISHING_FRAG,isFinishingShader} from './finishingEffects';
+import {ENERGY_FRAG,isEnergyShader} from './energyEffects';
+import {STYLIZATION_FRAG,isStylizationShader} from './stylizationEffects';
+import {ADVANCED_BLUR_FRAG,isAdvancedBlurShader,blurTapCount} from './advancedBlurEffects';
+import {SPATIAL_FRAG,isSpatialShader,canUseSpatialDepth} from './spatialEffects';
+import {LIGHT_WRAP_FRAG,isBackdropWrap} from './compositingEffects';
+import {TemporalHistory,temporalDimensions,isTemporalShader,TEMPORAL_FRAG,type TemporalTick} from './temporalEffects';
+import {planTargetSize,targetBudget,type TargetNeeds} from './renderTargetBudget';
+import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
+import {normalizeDof,type DepthOfField} from './cinematic';
 
 /**
  * Flint GPU compositor.
@@ -25,7 +39,7 @@ export type BlendMode =
   | 'darken'
   | 'lighten'
   | 'difference'
-  | 'add';
+  | 'add' | typeof EXTRA_BLENDS[number];
 
 export const BLEND_MODES: BlendMode[] = [
   'normal',
@@ -36,16 +50,11 @@ export const BLEND_MODES: BlendMode[] = [
   'lighten',
   'difference',
   'add',
+  ...EXTRA_BLENDS,
 ];
 
-export type MatteKind = 'alpha' | 'alpha-inverted' | 'luminance' | 'luminance-inverted';
-
-const MATTE_CODES: Record<MatteKind, number> = {
-  alpha: 0,
-  'alpha-inverted': 1,
-  luminance: 2,
-  'luminance-inverted': 3,
-};
+export type MatteKind=ChannelMatte;
+const MATTE_CODES=Object.fromEntries(MATTE_TYPES.map((k,i)=>[k,i])) as Record<MatteKind,number>;
 
 export type MaskRef = { texture: THREE.Texture; invert?: boolean };
 
@@ -64,6 +73,7 @@ export type EffectUniforms = {
   params: THREE.Vector4[];
   colors: THREE.Vector3[];
   key: string;
+  luts?: (string|undefined)[];
 };
 
 export type LayerPass = {
@@ -78,6 +88,10 @@ export type LayerPass = {
   /** Effect stack applied to this layer's own pass (used for pre-comps). */
   effects?: EffectUniforms | null;
   maskOrder?: MaskOrder;
+  /** Object transforms sampled at individual shutter times. */
+  motionSamples?: {apply:()=>void;restore:()=>void}[];
+  displacement?:Displacement;
+  sourceOnly?:boolean;
 };
 
 /**
@@ -88,6 +102,8 @@ export type LayerPass = {
 export type GroupPass = {
   id: string;
   objects: THREE.Object3D[];
+  children?: RenderItem[];
+  effects?: EffectUniforms | null;
   opacity?: number;
   blend?: BlendMode;
   mask?: MaskRef | null;
@@ -116,8 +132,13 @@ export type RenderOptions = {
   background: string | null;
   /** Render into render targets only (no canvas blit); required for export. */
   offscreen?: boolean;
+  profileEffects?:boolean;
+  temporal?:TemporalTick;
   /** Composition buffer scale (1 = full resolution). */
   scale?: number;
+  /** Optional camera lens blur; depth is sampled from each spatial pass. */
+  dof?: DepthOfField&{blades?:number;anamorphic?:number};
+  lensDistortion?:number;
   /** Editor helpers (null/camera axes) that stay visible in every pass. */
   always?: THREE.Object3D[];
 };
@@ -125,12 +146,28 @@ export type RenderOptions = {
 export type CompositorStats = {
   mode: 'direct' | 'composite';
   passes: number;
+  fusedPreviewPasses:number;
+  matteSourceReuses:number;
+  temporalSlots:number;
+  temporalBytes:number;
+  temporalBypasses:number;
+  spatialPasses:number;
+  spatialBypasses:number;
   targets: number;
   textureBytes: number;
+  targetBudgetBytes:number;
+  targetTotalBytes:number;
+  targetScale:number;
+  spareTargets:number;
+  spareTextureBytes:number;
+  targetAllocations:number;
+  targetReuses:number;
+  targetEvictions:number;
   layers: number;
   adjustments: number;
   maskTextures: number;
   frameMs: number;
+  fxProfile:FxPassProfile[];
   shaderErrors: string[];
   maxTextureSize: number;
   floatTargets: boolean;
@@ -249,7 +286,7 @@ export function blendPixel(
         b[i] = Math.min(1, d + s);
         break;
       default:
-        b[i] = s;
+        b[i] = extraBlend(d,s,mode);
     }
   }
   const as = clamp01(src[3]),
@@ -287,6 +324,14 @@ vec4 flintBlend(vec4 d, vec4 s, int mode){
   else if(mode==5) b = max(d.rgb, s.rgb);
   else if(mode==6) b = abs(d.rgb - s.rgb);
   else if(mode==7) b = min(d.rgb + s.rgb, vec3(1.0));
+  else if(mode==8) b=mix(2.*d.rgb*s.rgb,1.-2.*(1.-d.rgb)*(1.-s.rgb),step(.5,s.rgb));
+  else if(mode==9){vec3 dd=clamp(d.rgb,0.,1.);vec3 g=mix(((16.*dd-12.)*dd+4.)*dd,sqrt(dd),step(.25,dd));b=mix(dd-(1.-2.*s.rgb)*dd*(1.-dd),dd+(2.*s.rgb-1.)*(g-dd),step(.5,s.rgb));}
+  else if(mode==10)b=mix(min(vec3(1.),d.rgb/max(vec3(.00001),1.-s.rgb)),vec3(0.),step(d.rgb,vec3(0.)));
+  else if(mode==11)b=mix(1.-min(vec3(1.),(1.-d.rgb)/max(vec3(.00001),s.rgb)),vec3(1.),step(vec3(1.),d.rgb));
+  else if(mode==12)b=d.rgb+s.rgb-2.*d.rgb*s.rgb;
+  else if(mode==13)b=max(vec3(0.),d.rgb-s.rgb);
+  else if(mode==14)b=mix(min(vec3(1.),d.rgb/max(vec3(.00001),s.rgb)),vec3(1.),step(s.rgb,vec3(0.)));
+  else if(mode==15)b=max(vec3(0.),d.rgb+s.rgb-1.);
   float as = clamp(s.a, 0.0, 1.0);
   float ad = clamp(d.a, 0.0, 1.0);
   float ao = as + ad * (1.0 - as);
@@ -331,9 +376,9 @@ void main(){
   }
   if(uHasMatte==1){
     vec4 mc = texture2D(tMatte, vUv);
-    float lv = dot(mc.rgb, vec3(0.299, 0.587, 0.114));
-    float v = (uMatteType==0 || uMatteType==1) ? mc.a : lv;
-    m *= (uMatteType==0 || uMatteType==2) ? v : (1.0 - v);
+    float lv = dot(mc.rgb, vec3(.2126,.7152,.0722));
+    float v = uMatteType<2 ? mc.a : uMatteType<4 ? lv : uMatteType<6 ? mc.r : uMatteType<8 ? mc.g : mc.b;
+    m *= mod(float(uMatteType),2.)<.5 ? v : (1.-v);
   }
   float coverage = clamp(m, 0.0, 1.0) * uOpacity;
   if(uAdjustment==1 && uUseDst==1 && uBlend==0){
@@ -370,9 +415,41 @@ void main(){
 }
 `;
 
+const DOF_FRAG=`
+varying vec2 vUv;
+uniform sampler2D tInput;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec4 uLens;
+uniform vec2 uClip;
+uniform vec2 uAperture;
+float viewDepth(vec2 uv){
+ float z=texture2D(tDepth,uv).r;
+ return uClip.x*uClip.y/max(.00001,uClip.y-(uClip.y-uClip.x)*z);
+}
+float coc(vec2 uv){return clamp(abs(viewDepth(uv)-uLens.x)/uLens.y,0.0,1.0)*uLens.z;}
+void main(){
+ vec4 center=texture2D(tInput,vUv);
+ float radius=center.a>.02?coc(vUv):uLens.z;
+ if(radius<.35){gl_FragColor=center;return;}
+ vec4 sum=vec4(center.rgb*center.a,center.a);float weights=1.0;
+ for(int i=0;i<16;i++){
+  float fi=float(i);
+  float angle=fi*2.39996323;
+  float dist=sqrt((fi+.5)/16.0)*radius;
+  float n=max(3.0,uAperture.x),sector=6.2831853/n,polygon=cos(3.14159265/n)/max(.1,cos(mod(angle+sector*.5,sector)-sector*.5));
+  vec2 uv=clamp(vUv+vec2(cos(angle)*uAperture.y,sin(angle))*dist*polygon*uTexel,vec2(0.0),vec2(1.0));
+  vec4 q=texture2D(tInput,uv);
+  float allowed=q.a<.02?1.0:smoothstep(dist-.75,dist+.75,coc(uv));
+  sum+=vec4(q.rgb*q.a,q.a)*allowed;weights+=allowed;
+ }
+ sum/=weights;
+ gl_FragColor=vec4(sum.rgb/max(.00001,sum.a),sum.a);
+}
+`;
 /* ------------------------------------------------------------- resources */
 
-type Target = { rt: THREE.WebGLRenderTarget; w: number; h: number };
+type Target = { rt: THREE.WebGLRenderTarget; w: number; h: number; depth:boolean; sampleDepth:boolean };
 
 const stackReady = (fx: EffectUniforms | null | undefined) => !!(fx && fx.count > 0);
 
@@ -381,29 +458,51 @@ export class FlintCompositor {
   private a: Target | null = null;
   private b: Target | null = null;
   private layerRT: Target | null = null;
+  private motionRT: Target | null = null;
+  private motionMat: THREE.ShaderMaterial;
+  private temporalMat:THREE.ShaderMaterial;
+  private lightWrapMat:THREE.ShaderMaterial;
+  private spatialMat:THREE.ShaderMaterial;
+  private advancedBlurMat:THREE.ShaderMaterial;
+  private stylizationMat:THREE.ShaderMaterial;
+  private energyMat:THREE.ShaderMaterial;
+  private finishingMat:THREE.ShaderMaterial;
+  private history:TemporalHistory<Target>;
   private matteRT: Target | null = null;
   private fxRT: Target | null = null;
   private tmpRT: Target | null = null;
   private lastResult: Target | null = null;
+  private nestedTargets: [Target,Target][] = [];
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
   private compMat: THREE.ShaderMaterial;
   private blitMat: THREE.ShaderMaterial;
+  private dofMat:THREE.ShaderMaterial;
+  private lensMat:THREE.ShaderMaterial;
+  private displacementMat:THREE.ShaderMaterial;
   private effectMats = new Map<string, THREE.ShaderMaterial>();
+  private failedShaders=new WeakMap<THREE.Material,string>();
+  private lutCache = new Map<string,{texture:THREE.DataTexture;size:number;min:THREE.Vector3;max:THREE.Vector3}>();
   private linear = true;
   private floatTargets = false;
   private maxTextureSize = 2048;
+  private directFrames=0;
+  private targetPool:SpareResourcePool<Target>;
+  private mobile:boolean;
+  private fxProfiler=new FxProfiler();
 
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
+    fusedPreviewPasses:0,matteSourceReuses:0,temporalSlots:0,temporalBytes:0,temporalBypasses:0,spatialPasses:0,spatialBypasses:0,
     targets: 0,
-    textureBytes: 0,
+    textureBytes: 0,targetBudgetBytes:0,targetTotalBytes:0,targetScale:1,
+    spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
     layers: 0,
     adjustments: 0,
     maskTextures: 0,
-    frameMs: 0,
+    frameMs: 0,fxProfile:[],
     shaderErrors: [],
     maxTextureSize: 2048,
     floatTargets: false,
@@ -413,6 +512,16 @@ export class FlintCompositor {
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
+    const mobile=typeof location!=='undefined'&&location.origin==='https://appassets.androidplatform.net'||typeof navigator!=='undefined'&&/Android|iPhone|iPad/i.test(navigator.userAgent);this.mobile=mobile;
+    this.targetPool=new SpareResourcePool<Target>((mobile?16:32)*1024*1024,8,t=>this.disposeTarget(t));
+    this.history=new TemporalHistory<Target>((mobile?16:32)*1024*1024,(w,h)=>this.makeTarget(w,h,false),t=>this.disposeTarget(t));
+    this.temporalMat=new THREE.ShaderMaterial({uniforms:{tCurrent:{value:null},tPrevious:{value:null},uMode:{value:86},uParams:{value:new THREE.Vector2()},uHistory:{value:false}},vertexShader:QUAD_VERT,fragmentShader:TEMPORAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.lightWrapMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tBackdrop:{value:null},uParams:{value:new THREE.Vector4()}},vertexShader:QUAD_VERT,fragmentShader:LIGHT_WRAP_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.spatialMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uClip:{value:new THREE.Vector2()},uPerspective:{value:true},uMode:{value:108}},vertexShader:QUAD_VERT,fragmentShader:SPATIAL_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.advancedBlurMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uAspect:{value:1},uMode:{value:115},uTaps:{value:24}},vertexShader:QUAD_VERT,fragmentShader:ADVANCED_BLUR_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.stylizationMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uAspect:{value:1},uTime:{value:0},uMode:{value:123}},vertexShader:QUAD_VERT,fragmentShader:STYLIZATION_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.energyMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uAspect:{value:1},uTime:{value:0},uMode:{value:133}},vertexShader:QUAD_VERT,fragmentShader:ENERGY_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.finishingMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uParams:{value:new THREE.Vector4()},uColor:{value:new THREE.Vector3()},uAspect:{value:1},uMode:{value:143}},vertexShader:QUAD_VERT,fragmentShader:FINISHING_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -462,7 +571,13 @@ export class FlintCompositor {
       depthWrite: false,
       blending: THREE.NoBlending,
     });
+    this.motionMat=new THREE.ShaderMaterial({uniforms:{tSrc:{value:null},uWeight:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tSrc; uniform float uWeight; void main(){gl_FragColor=texture2D(tSrc,vUv)*uWeight;}',transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor});
     const geo = new THREE.PlaneGeometry(2, 2);
+    this.dofMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tDepth:{value:null},uTexel:{value:new THREE.Vector2()},uLens:{value:new THREE.Vector4()},uClip:{value:new THREE.Vector2(.1,50000)},uAperture:{value:new THREE.Vector2(12,1)}},vertexShader:QUAD_VERT,fragmentShader:DOF_FRAG,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.lensMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},uDistortion:{value:0},uAspect:{value:1}},vertexShader:QUAD_VERT,fragmentShader:'varying vec2 vUv; uniform sampler2D tInput; uniform float uDistortion; uniform float uAspect; void main(){vec2 p=(vUv-.5)*2.; p.x*=uAspect; float r=dot(p,p)/max(1.,uAspect*uAspect); p*=1.+uDistortion*r; p.x/=uAspect; vec2 uv=p*.5+.5; if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))gl_FragColor=vec4(0.);else gl_FragColor=texture2D(tInput,uv);}',depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+    this.displacementMat=new THREE.ShaderMaterial({uniforms:{tInput:{value:null},tMap:{value:null},uAmount:{value:new THREE.Vector2()},uChannels:{value:new THREE.Vector2()},uEdge:{value:0}},vertexShader:QUAD_VERT,fragmentShader:`varying vec2 vUv;uniform sampler2D tInput;uniform sampler2D tMap;uniform vec2 uAmount;uniform vec2 uChannels;uniform int uEdge;
+float channel(vec4 c,float k){vec3 rgb=c.a>.00001?c.rgb/c.a:vec3(.5);float v=k<.5?dot(rgb,vec3(.2126,.7152,.0722)):k<1.5?rgb.r:k<2.5?rgb.g:k<3.5?rgb.b:c.a;return k>3.5?v:mix(.5,v,c.a);}
+void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),channel(m,uChannels.y))-.5)*2.*uAmount;if(uEdge==2)p=fract(p);if(uEdge==0&&(any(lessThan(p,vec2(0.)))||any(greaterThan(p,vec2(1.)))){gl_FragColor=vec4(0.);return;}gl_FragColor=texture2D(tInput,clamp(p,vec2(0.),vec2(1.)));}`,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
     this.quad = new THREE.Mesh(geo, this.blitMat);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
@@ -475,7 +590,8 @@ export class FlintCompositor {
     return `WebGL${caps?.isWebGL2 ? '2' : '1'}`;
   }
 
-  private makeTarget(w: number, h: number, depth: boolean): Target {
+  private makeTarget(w: number, h: number, depth: boolean, sampleDepth=false): Target {
+    return this.targetPool.acquire(targetKey(w,h,depth,sampleDepth),()=>{
     const type = this.linear ? THREE.UnsignedByteType : THREE.UnsignedByteType;
     const rt = new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
@@ -486,79 +602,78 @@ export class FlintCompositor {
       stencilBuffer: false,
       generateMipmaps: false,
     });
+    if(sampleDepth){rt.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);rt.depthTexture.minFilter=rt.depthTexture.magFilter=THREE.NearestFilter;}
     rt.texture.wrapS = THREE.ClampToEdgeWrapping;
     rt.texture.wrapT = THREE.ClampToEdgeWrapping;
-    return { rt, w, h };
+    return { rt, w, h,depth,sampleDepth };
+    });
   }
 
   private disposeTarget(t: Target | null) {
-    if (t) t.rt.dispose();
+    if (t) {t.rt.depthTexture?.dispose();t.rt.dispose();}
   }
 
-  private ensureSize(w: number, h: number, quality: number) {
-    const cap = Math.min(this.maxTextureSize, 4096);
-    const scale = Math.min(quality, cap / Math.max(w, h));
-    const tw = Math.max(2, Math.round(w * scale));
-    const th = Math.max(2, Math.round(h * scale));
-    if (!this.a || this.a.w !== tw || this.a.h !== th) {
-      this.disposeTarget(this.a);
-      this.disposeTarget(this.b);
-      this.a = this.makeTarget(tw, th, false);
-      this.b = this.makeTarget(tw, th, false);
+  private retireTarget(t:Target|null){if(t)this.targetPool.retire(targetKey(t.w,t.h,t.depth,t.sampleDepth),t,targetBytes(t.w,t.h,t.depth))}
+  private updateTargetStats(){
+    const active=[this.a,this.b,this.layerRT,this.matteRT,this.fxRT,this.tmpRT,this.motionRT,...this.nestedTargets.flat()].filter((t):t is Target=>t!==null);
+    this.stats.targets=active.length;this.stats.textureBytes=active.reduce((n,t)=>n+targetBytes(t.w,t.h,t.depth),0);
+    this.stats.spareTargets=this.targetPool.size;this.stats.spareTextureBytes=this.targetPool.bytes;
+    this.stats.temporalSlots=this.history.size;this.stats.temporalBytes=this.history.bytes;this.stats.targetTotalBytes=this.stats.textureBytes+this.stats.spareTextureBytes+this.stats.temporalBytes;this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
+  }
+  private ensureSize(tw:number,th:number,sampleDepth:boolean,needs:TargetNeeds) {
+    const same=(t:Target|null)=>t&&t.w===tw&&t.h===th;
+    // Retire absent optional buffers immediately, rather than reserving them for every project.
+    if(!needs.matte&&this.matteRT){this.disposeTarget(this.matteRT);this.matteRT=null}
+    if(!needs.effects&&this.fxRT){this.disposeTarget(this.fxRT);this.fxRT=null}
+    if(!needs.motion&&this.motionRT){this.disposeTarget(this.motionRT);this.motionRT=null}
+    if(!same(this.a)||!same(this.b)){
+      this.retireTarget(this.a);this.retireTarget(this.b);this.a=this.b=null;
+      this.a=this.makeTarget(tw,th,false);this.b=this.makeTarget(tw,th,false);
     }
-    if (!this.layerRT || this.layerRT.w !== tw || this.layerRT.h !== th) {
-      this.disposeTarget(this.layerRT);
-      this.disposeTarget(this.matteRT);
-      this.disposeTarget(this.fxRT);
-      this.disposeTarget(this.tmpRT);
-      this.layerRT = this.makeTarget(tw, th, true);
-      this.matteRT = this.makeTarget(tw, th, true);
-      this.fxRT = this.makeTarget(tw, th, false);
-      this.tmpRT = this.makeTarget(tw, th, false);
+    if(!same(this.layerRT)||this.layerRT!.sampleDepth!==sampleDepth){
+      this.retireTarget(this.layerRT);this.layerRT=null;this.layerRT=this.makeTarget(tw,th,true,sampleDepth);
     }
-    const bytes = tw * th * 4 * 6;
-    this.stats.targets = 6;
-    this.stats.textureBytes = bytes;
+    if(needs.matte&&!same(this.matteRT)){this.retireTarget(this.matteRT);this.matteRT=null;this.matteRT=this.makeTarget(tw,th,true)}
+    if(needs.effects&&!same(this.fxRT)){this.retireTarget(this.fxRT);this.fxRT=null;this.fxRT=this.makeTarget(tw,th,false)}
+    if(!same(this.tmpRT)){this.retireTarget(this.tmpRT);this.tmpRT=null;this.tmpRT=this.makeTarget(tw,th,false)}
+    if(this.motionRT&&!same(this.motionRT)){this.retireTarget(this.motionRT);this.motionRT=null}
+    this.updateTargetStats();
   }
 
-  private effectMaterial(fx: EffectUniforms): THREE.ShaderMaterial {
-    const sig = fx.key;
-    const cached = this.effectMats.get(sig);
-    if (cached) {
-      cached.uniforms.flintEffectCount.value = fx.count;
-      cached.uniforms.flintEffectTypes.value = fx.types.slice(0, 16);
-      cached.uniforms.flintEffectParams.value = fx.params.slice(0, 16);
-      cached.uniforms.flintEffectColors.value = fx.colors.slice(0, 16);
-      cached.uniforms.flintFrame.value = fx.frame ?? 0;
-      return cached;
+  private lutFor(source:string|undefined){
+    if(!source)return undefined;
+    const cached=this.lutCache.get(source);if(cached){this.lutCache.delete(source);this.lutCache.set(source,cached);return cached}
+    const lut=parseCube(source);if(lut.size*lut.size>this.maxTextureSize)throw new Error('LUT exceeds GPU texture size');
+    const texture=new THREE.DataTexture(lut.rgba,lut.size*lut.size,lut.size,THREE.RGBAFormat,THREE.UnsignedByteType);texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.generateMipmaps=false;texture.needsUpdate=true;
+    const entry={texture,size:lut.size,min:new THREE.Vector3(...lut.min as [number,number,number]),max:new THREE.Vector3(...lut.max as [number,number,number])};
+    if(this.lutCache.size>=4){const key=this.lutCache.keys().next().value;if(key!==undefined){this.lutCache.get(key)?.texture.dispose();this.lutCache.delete(key)}}
+    this.lutCache.set(source,entry);return entry;
+  }
+  // All legacy single-slot passes use the same program and uniform layout.
+  // Keep one material and mutate its preallocated vectors; never cache by layer/stack.
+  private effectMaterial(fx: EffectUniforms,index:number): THREE.ShaderMaterial {
+    const sig='single-pass';
+    let mat=this.effectMats.get(sig);
+    if(!mat){
+      mat=new THREE.ShaderMaterial({
+        uniforms:{
+          tInput:{value:null},flintLut:{value:null},flintLutSize:{value:0},flintLutMin:{value:new THREE.Vector3()},flintLutMax:{value:new THREE.Vector3(1,1,1)},
+          flintEffectCount:{value:1},flintEffectTypes:{value:Array(16).fill(0)},
+          flintEffectParams:{value:Array.from({length:16},()=>new THREE.Vector4())},
+          flintEffectColors:{value:Array.from({length:16},()=>new THREE.Vector3())},
+          flintFrame:{value:0},flintTransition:{value:new THREE.Vector4()},flintTransitionColor:{value:new THREE.Vector3()},
+        },vertexShader:QUAD_VERT,fragmentShader:EFFECT_PASS_FRAG,transparent:true,depthTest:false,depthWrite:false,blending:THREE.NoBlending,
+      });
+      this.effectMats.set(sig,mat);
     }
-    if (this.effectMats.size > 24) {
-      const first = this.effectMats.keys().next().value;
-      if (first) {
-        const mat = this.effectMats.get(first);
-        mat?.dispose();
-        this.effectMats.delete(first);
-      }
-    }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        tInput: { value: null },
-        flintEffectCount: { value: fx.count },
-        flintEffectTypes: { value: fx.types.slice(0, 16) },
-        flintEffectParams: { value: fx.params.slice(0, 16) },
-        flintEffectColors: { value: fx.colors.slice(0, 16) },
-        flintFrame: { value: fx.frame ?? 0 },
-        flintTransition: { value: new THREE.Vector4(0, 0, 0, 0) },
-        flintTransitionColor: { value: new THREE.Vector3(0, 0, 0) },
-      },
-      vertexShader: QUAD_VERT,
-      fragmentShader: EFFECT_PASS_FRAG,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.NoBlending,
-    });
-    this.effectMats.set(sig, mat);
+    const u=mat.uniforms,lut=fx.types[index]===67?this.lutFor(fx.luts?.[index]):undefined;
+    u.flintEffectTypes.value[0]=fx.types[index];
+    u.flintEffectParams.value[0].copy(fx.params[index]);
+    u.flintEffectColors.value[0].copy(fx.colors[index]);
+    u.flintFrame.value=fx.frame??0;
+    u.flintLut.value=lut?.texture??null;u.flintLutSize.value=lut?.size??0;
+    if(lut){u.flintLutMin.value.copy(lut.min);u.flintLutMax.value.copy(lut.max)}
+    else{u.flintLutMin.value.set(0,0,0);u.flintLutMax.value.set(1,1,1)}
     return mat;
   }
 
@@ -573,7 +688,7 @@ export class FlintCompositor {
    */
   readPixels(): { data: Uint8Array; width: number; height: number } | null {
     const t = this.lastResult;
-    if (!t) return null;
+    if (!t||this.stats.shaderErrors.length) return null;
     const buffer = new Uint8Array(t.w * t.h * 4);
     try {
       this.renderer.readRenderTargetPixels(t.rt, 0, 0, t.w, t.h, buffer);
@@ -592,19 +707,28 @@ export class FlintCompositor {
     return this.effectMats.size;
   }
 
-  dispose() {
+  resetTemporal(){this.history.clear();this.updateTargetStats()}
+  releaseRenderTargets(){
+    this.history.clear();
     this.disposeTarget(this.a);
     this.disposeTarget(this.b);
+    this.disposeTarget(this.motionRT);this.motionRT=null;
     this.disposeTarget(this.layerRT);
     this.disposeTarget(this.matteRT);
     this.disposeTarget(this.fxRT);
     this.disposeTarget(this.tmpRT);
+    this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
     this.a = this.b = this.layerRT = this.matteRT = this.fxRT = this.tmpRT = null;
     this.lastResult = null;
+    this.targetPool.clear();this.updateTargetStats();
+  }
+  dispose() {
+    this.releaseRenderTargets();this.motionMat.dispose();this.temporalMat.dispose();this.lightWrapMat.dispose();this.spatialMat.dispose();this.advancedBlurMat.dispose();this.stylizationMat.dispose();this.energyMat.dispose();this.finishingMat.dispose();
     for (const m of this.effectMats.values()) m.dispose();
     this.effectMats.clear();
+    for(const l of this.lutCache.values())l.texture.dispose();this.lutCache.clear();
     this.compMat.dispose();
-    this.blitMat.dispose();
+    this.blitMat.dispose();this.dofMat.dispose();this.lensMat.dispose();this.displacementMat.dispose();
     this.quad.geometry.dispose();
     this.stats.targets = 0;
     this.stats.textureBytes = 0;
@@ -620,7 +744,7 @@ export class FlintCompositor {
         i.type === 'adjustment' ||
         i.type === 'group' ||
         i.mask ||
-        (i.type === 'layer' && (i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
+        (i.type === 'layer' && (i.sourceOnly || i.displacement?.enabled || i.motionSamples?.length || i.matte || i.pin || (i.blend && i.blend !== 'normal') || (i.effects && i.effects.count > 0))),
     );
   }
 
@@ -658,13 +782,38 @@ export class FlintCompositor {
     this.stats.passes++;
   }
 
+  private renderMotionSamples(opts:RenderOptions,item:LayerPass,layerRT:Target):THREE.Texture|undefined{
+    const samples=item.motionSamples;if(!samples||samples.length<2)return undefined;
+    const r=this.renderer,scale=Math.min(1,1920/Math.max(layerRT.w,layerRT.h),Math.sqrt(2073600/(layerRT.w*layerRT.h))),w=Math.max(2,Math.round(layerRT.w*scale)),h=Math.max(2,Math.round(layerRT.h*scale));
+    if(!this.motionRT||this.motionRT.w!==w||this.motionRT.h!==h){this.retireTarget(this.motionRT);this.motionRT=null;this.motionRT=this.makeTarget(w,h,false)}
+    const target=this.motionRT;const prev=r.getRenderTarget(),auto=r.autoClear;
+    try{
+      r.setRenderTarget(target.rt);r.setClearColor(0,0);r.clear(true,false,false);r.setRenderTarget(prev);
+      this.motionMat.uniforms.tSrc.value=layerRT.rt.texture;this.motionMat.uniforms.uWeight.value=1/samples.length;
+      for(const sample of samples){try{sample.apply();this.renderObjects({...opts,always:[]},item.objects,layerRT,0);r.autoClear=false;this.drawQuad(this.motionMat,target)}finally{sample.restore();r.autoClear=auto}}
+      return target.rt.texture;
+    }finally{r.autoClear=auto;r.setRenderTarget(prev)}
+  }
+
   private drawQuad(material: THREE.Material, target: Target | null) {
     const r = this.renderer;
     const prevTarget = r.getRenderTarget();
     this.quad.material = material;
     r.setRenderTarget(target ? target.rt : null);
-    r.render(this.quadScene, this.quadCam);
-    r.setRenderTarget(prevTarget);
+    const known=this.failedShaders.get(material);
+    const debug=r.debug,previousHandler=debug?.onShaderError,previousCheck=debug?.checkShaderErrors;
+    try{
+      if(known)throw Error(known);
+      if(debug){debug.checkShaderErrors=true;
+      debug.onShaderError=(gl,program,vertex,fragment)=>{
+        const message=('GPU shader compilation failed: '+[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment)].filter(Boolean).join(' ')).slice(0,1200);
+        this.failedShaders.set(material,message);
+      };}
+      if(material instanceof THREE.ShaderMaterial)material.uniformsNeedUpdate=true;
+      r.render(this.quadScene,this.quadCam);
+      const failed=this.failedShaders.get(material);if(failed)throw Error(failed);
+    }catch(error){this.lastResult=null;this.stats.shaderErrors.push(error instanceof Error?error.message:String(error));throw error}
+    finally{if(debug){debug.onShaderError=previousHandler;debug.checkShaderErrors=previousCheck??true}r.setRenderTarget(prevTarget)}
     this.stats.passes++;
   }
 
@@ -708,6 +857,9 @@ export class FlintCompositor {
   render(opts: RenderOptions): boolean {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stats.passes = 0;
+    this.stats.fxProfile=[];this.fxProfiler.begin();
+    this.stats.fusedPreviewPasses=0;this.stats.matteSourceReuses=0;this.stats.temporalBypasses=0;this.stats.spatialPasses=0;this.stats.spatialBypasses=0;
+    if(opts.temporal)this.history.begin(opts.temporal);
     this.stats.maskTextures = 0;
     this.stats.layers = 0;
     this.stats.adjustments = 0;
@@ -716,13 +868,21 @@ export class FlintCompositor {
     this.stats.shaderErrors = [];
     this.lastResult = null;
 
+    const lens=normalizeDof(opts.dof),perspective=opts.camera instanceof THREE.PerspectiveCamera?opts.camera:null;
+    const useDof=!!(lens&&lens.blurRadius>0&&perspective&&this.renderer.capabilities.isWebGL2);
+    const depthCamera=opts.camera instanceof THREE.PerspectiveCamera||opts.camera instanceof THREE.OrthographicCamera?opts.camera:null;
+    const hasSpatial=(items:RenderItem[]):boolean=>items.some(item=>!!item.effects?.types.slice(0,item.effects.count).some(isSpatialShader)||(item.type==='group'&&!!item.children&&hasSpatial(item.children)));
+    const useSpatial=!!depthCamera&&this.renderer.capabilities.isWebGL2&&hasSpatial(opts.items);
+    const distortion=Math.max(-.5,Math.min(.5,opts.lensDistortion||0));
     const layered =
-      !!opts.offscreen ||
+      Math.abs(distortion)>.0001 || useDof || !!opts.offscreen ||
       this.isLayered(opts.items);
     this.stats.mode = layered ? 'composite' : 'direct';
 
     const allObjects = opts.items.flatMap(i => (i.type === 'adjustment' ? [] : i.objects));
     if (!layered) {
+      if(++this.directFrames>=60&&(this.a||this.targetPool.size))this.releaseRenderTargets();
+      if(opts.temporal)this.history.end();this.updateTargetStats();
       this.setVisibility(opts.scene, new Set(allObjects), opts.always);
       const r = this.renderer;
       r.setRenderTarget(null);
@@ -735,8 +895,39 @@ export class FlintCompositor {
       return false;
     }
 
-    const scale = Math.max(0.25, Math.min(1, opts.scale ?? 1));
-    this.ensureSize(opts.width, opts.height, scale);
+    this.directFrames=0;
+    if(opts.offscreen&&Math.max(opts.width,opts.height)>Math.min(this.maxTextureSize,4096)){this.stats.shaderErrors.push('Requested export exceeds the GPU texture limit. Choose a lower resolution.');return false}
+    const needs:TargetNeeds={matte:false,effects:useDof,motion:false,temporal:false,depth:0};
+    const inspect=(items:RenderItem[],level:number)=>{
+      needs.depth=Math.max(needs.depth,level);
+      for(const item of items){
+        if(stackReady(item.effects)){needs.effects=true;needs.temporal ||= !!item.effects?.types.slice(0,item.effects.count).some(isTemporalShader)}
+        if(item.type==='layer'){
+          needs.matte ||= !!item.matte||!!item.displacement?.enabled;
+          needs.effects ||= !!item.displacement?.enabled;
+          needs.motion ||= !!item.motionSamples&&item.motionSamples.length>=2;
+        }else if(item.type==='group'&&item.children?.length)inspect(item.children,level+1);
+      }
+    };
+    inspect(opts.items,0);const depth=needs.depth;
+    if(depth>3){this.stats.shaderErrors.push('Isolated group nesting exceeds 3 levels.');return false}
+    const budget=targetBudget(this.mobile,!!opts.offscreen),reserve=needs.temporal&&opts.temporal?(this.mobile?16:32)*1024*1024:0;
+    this.stats.targetBudgetBytes=budget;
+    const plan=planTargetSize(opts.width,opts.height,opts.offscreen?1:opts.scale??1,this.maxTextureSize,budget,needs,reserve,!!opts.offscreen);
+    if(!plan){this.stats.shaderErrors.push('Render target memory budget exceeded. Lower export resolution or simplify the composition.');return false}
+    this.stats.targetScale=Math.min(plan.width/opts.width,plan.height/opts.height);
+    if(!needs.temporal)this.history.clear();
+    // Clear stale spares before allocating a different resolution if the budget is tight.
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
+    this.ensureSize(plan.width,plan.height,useDof||useSpatial,needs);
+    const tw=this.a!.w,th=this.a!.h;
+    if(this.nestedTargets.some(pair=>pair[0].w!==tw||pair[0].h!==th)){
+      this.nestedTargets.forEach(pair=>pair.forEach(t=>this.retireTarget(t)));this.nestedTargets=[];
+    }
+    while(this.nestedTargets.length>depth)this.nestedTargets.pop()!.forEach(t=>this.retireTarget(t));
+    while(this.nestedTargets.length<depth)this.nestedTargets.push([this.makeTarget(tw,th,false),this.makeTarget(tw,th,false)]);
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
+    this.updateTargetStats();
     const a = this.a!,
       b = this.b!,
       layerRT = this.layerRT!,
@@ -744,47 +935,80 @@ export class FlintCompositor {
       fxTarget = this.fxRT!,
       tmpTarget = this.tmpRT!;
 
-    // clear accumulation
-    this.renderer.setRenderTarget(a.rt);
-    if (opts.background) this.renderer.setClearColor(new THREE.Color(opts.background), 1);
-    else this.renderer.setClearColor(0x000000, 0);
-    this.renderer.clear(true, true, true);
-    this.renderer.setRenderTarget(null);
-    let acc = a;
-    let spare = b;
-
-    const byId = new Map<string, LayerPass>();
-    for (const item of opts.items) if (item.type === 'layer') byId.set(item.id, item);
-
-    const swap = () => {
-      const t = acc;
-      acc = spare;
-      spare = t;
-    };
-
-    const applyEffects = (input: THREE.Texture, fx: EffectUniforms) => {
+    const applyEffects = (input: THREE.Texture, fx: EffectUniforms,itemId:string,backdrop?:THREE.Texture,depthTexture?:THREE.DepthTexture) => {
       let texture = input;
       for (let i = 0; i < Math.min(16, fx.count); i++) {
         // Each effect samples the previous result, never its own attachment.
         const out = texture === fxTarget.rt.texture ? tmpTarget : fxTarget;
-        const slot: EffectUniforms = {
-          count: 1, frame: fx.frame, key: `${fx.key}:${i}`,
-          types: [fx.types[i], ...Array(15).fill(0)],
-          params: [fx.params[i], ...Array.from({ length: 15 }, () => new THREE.Vector4())],
-          colors: [fx.colors[i], ...Array.from({ length: 15 }, () => new THREE.Vector3())],
-        };
-        const mat = this.effectMaterial(slot);
+        const type=fx.types[i],profile=!!opts.profileEffects,started=profile?performance.now():0,passesBefore=this.stats.passes;
+        try{
+        if(isFinishingShader(type)){
+          const u=this.finishingMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uMode.value=type;
+          this.drawQuad(this.finishingMat,out);texture=out.rt.texture;continue;
+        }
+        if(isEnergyShader(type)){
+          const u=this.energyMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uTime.value=fx.frame??0;u.uMode.value=type;
+          this.drawQuad(this.energyMat,out);texture=out.rt.texture;continue;
+        }
+        if(isStylizationShader(type)){
+          const u=this.stylizationMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uAspect.value=tw/th;u.uTime.value=fx.frame??0;u.uMode.value=type;
+          this.drawQuad(this.stylizationMat,out);texture=out.rt.texture;continue;
+        }
+        if(isAdvancedBlurShader(type)){
+          const u=this.advancedBlurMat.uniforms;u.tInput.value=texture;u.uParams.value.copy(fx.params[i]);u.uAspect.value=tw/th;u.uMode.value=type;u.uTaps.value=blurTapCount(!!opts.offscreen,Math.min(tw/opts.width,th/opts.height));
+          this.drawQuad(this.advancedBlurMat,out);texture=out.rt.texture;continue;
+        }
+        if(isSpatialShader(type)){
+          // Original surface depth remains aligned only before image-space effects.
+          if(!depthTexture||!depthCamera||!canUseSpatialDepth({webgl2:this.renderer.capabilities.isWebGL2,camera:true,flattened:false,motionBlurred:false,slot:i})){this.stats.spatialBypasses++;if(opts.offscreen)throw Error('Spatial FX requires a depth-writing layer and must be first in its effect stack.');continue}
+          const u=this.spatialMat.uniforms;u.tInput.value=texture;u.tDepth.value=depthTexture;u.uParams.value.copy(fx.params[i]);u.uColor.value.copy(fx.colors[i]);u.uClip.value.set(depthCamera.near,depthCamera.far);u.uPerspective.value=depthCamera instanceof THREE.PerspectiveCamera;u.uMode.value=type;
+          this.drawQuad(this.spatialMat,out);texture=out.rt.texture;this.stats.spatialPasses++;continue;
+        }
+        if(isBackdropWrap(type)){
+          if(!backdrop)continue;
+          const u=this.lightWrapMat.uniforms;u.tInput.value=texture;u.tBackdrop.value=backdrop;u.uParams.value.copy(fx.params[i]);
+          this.drawQuad(this.lightWrapMat,out);texture=out.rt.texture;continue;
+        }
+        if(isTemporalShader(type)){
+          if(!opts.temporal){this.stats.temporalBypasses++;continue}
+          const [hw,hh]=temporalDimensions(tw,th),entry=this.history.get(JSON.stringify([itemId,fx.key,i,type]),hw,hh);
+          if(!entry){this.stats.temporalBypasses++;if(opts.offscreen)throw Error('Temporal FX history budget exceeded. Reduce active temporal effects.');continue}
+          const u=this.temporalMat.uniforms;u.tCurrent.value=texture;u.tPrevious.value=entry.hasPrevious?entry.previous.rt.texture:texture;u.uMode.value=type;u.uParams.value.set(fx.params[i].x,fx.params[i].y);u.uHistory.value=entry.hasPrevious;
+          this.drawQuad(this.temporalMat,out);
+          u.tCurrent.value=type===86||type===87?texture:out.rt.texture;u.tPrevious.value=u.tCurrent.value;u.uHistory.value=false;
+          this.drawQuad(this.temporalMat,entry.current);
+          texture=out.rt.texture;continue;
+        }
+        const mat = this.effectMaterial(fx,i);
         mat.uniforms.tInput.value = texture;
         this.drawQuad(mat, out);
         texture = out.rt.texture;
+        }finally{if(profile)this.fxProfiler.record(type,this.stats.passes-passesBefore,performance.now()-started,tw,th,Math.min(tw/opts.width,th/opts.height),!!opts.offscreen)}
       }
       return texture;
     };
 
-    for (const item of opts.items) {
+    // Only retain the most recent raw source within this render invocation.
+    // No cross-frame cache: source transforms, lighting and media may change.
+    let lastMatteSource:LayerPass|undefined;
+    const renderMatteSource=(source:LayerPass|undefined)=>{
+      if(!opts.offscreen&&source&&source===lastMatteSource&&!source.motionSamples?.length){this.stats.matteSourceReuses++;return}
+      lastMatteSource=undefined;
+      this.renderObjects({...opts,always:[]},source?.objects||[],matteRT,0);
+      if(!opts.offscreen&&source&&!source.motionSamples?.length)lastMatteSource=source;
+    };
+    const renderItems=(items:RenderItem[],level:number,pair:[Target,Target],background:string|null):Target=>{
+      let [acc,spare]=pair;
+      this.renderer.setRenderTarget(acc.rt);
+      this.renderer.setClearColor(background?new THREE.Color(background):0x000000,background?1:0);
+      this.renderer.clear(true,true,true);this.renderer.setRenderTarget(null);
+      const byId=new Map<string,LayerPass>();
+      for(const item of items)if(item.type==='layer')byId.set(item.id,item);
+      const swap=()=>{const old=acc;acc=spare;spare=old;};
+    for (const item of items) {
       if (item.type === 'adjustment') {
         if (!stackReady(item.effects)) continue;
-        const adjusted = applyEffects(acc.rt.texture, item.effects!);
+        const adjusted = applyEffects(acc.rt.texture, item.effects!,item.id);
         const adjBlend = item.blend || 'normal';
         this.composite(adjusted, acc.rt.texture, {
           adjustment: true,
@@ -799,46 +1023,57 @@ export class FlintCompositor {
         continue;
       }
 
+      if(item.type==='layer'&&item.sourceOnly)continue;
       if (item.type === 'group') this.stats.groups++;
       const itemMatte = item.type === 'layer' ? item.matte : null;
       const itemPin = item.type === 'layer' ? item.pin : null;
-      const itemEffects = item.type === 'layer' ? item.effects : null;
+      const itemEffects = item.effects;
       let matteTex: THREE.Texture | null = null;
-      if (itemMatte) {
-        const src = byId.get(itemMatte.sourceId);
-        if (src && src.objects.length) {
-          this.renderObjects(opts, src.objects, matteRT, 0);
-          matteTex = matteRT.rt.texture;
-        }
-      }
 
-      this.renderObjects(opts, item.objects, layerRT, 0);
-
-      let layerTex: THREE.Texture = layerRT.rt.texture;
+      if(item.type==='group'&&item.children?.length)lastMatteSource=undefined;
+      const nested=item.type==='group'&&item.children?.length?renderItems(item.children,level+1,this.nestedTargets[level],null):null;
+      if(nested)lastMatteSource=undefined;
+      const blurred=!nested&&item.type==='layer'?this.renderMotionSamples(opts,item,layerRT):undefined;
+      if(!nested&&!blurred)this.renderObjects(opts,item.objects,layerRT,0);
+      let layerTex:THREE.Texture=nested?nested.rt.texture:blurred||layerRT.rt.texture;
       const maskOrder: MaskOrder = item.maskOrder || 'after';
       const hasMask = !!item.mask;
 
       // Object passes use hardware premultiplied alpha; the graph uses straight RGBA.
       // Clip here for mask-before, then effects can expand the clipped source.
-      this.composite(layerTex, null, {
+      const fuse=canFusePreviewPass({offscreen:!!opts.offscreen,effects:stackReady(itemEffects),dof:useDof,displacement:item.type==='layer'&&!!item.displacement?.enabled,pin:!!itemPin,mask:hasMask,matte:!!itemMatte,motion:!!blurred,blend:item.blend||'normal'});
+      if(!fuse){this.composite(layerTex, null, {
         mask: hasMask && maskOrder === 'before' && stackReady(itemEffects) ? item.mask! : null,
-        premultiplied: true,
+        premultiplied: !nested,
         opacity: 1,
         blend: 'normal',
         width: opts.width,
         height: opts.height,
       }, tmpTarget);
       layerTex = tmpTarget.rt.texture;
+      }else this.stats.fusedPreviewPasses++;
       if (hasMask && maskOrder === 'before' && stackReady(itemEffects)) this.stats.maskBeforeEffects++;
 
       if (stackReady(itemEffects)) {
-        layerTex = applyEffects(layerTex, itemEffects!);
+        layerTex = applyEffects(layerTex, itemEffects!,item.id,acc.rt.texture,useSpatial&&!nested&&!blurred?layerRT.rt.depthTexture??undefined:undefined);
       }
 
+      if(!nested&&!blurred&&useDof&&lens&&perspective&&layerRT.rt.depthTexture){
+        const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget;
+        const u=this.dofMat.uniforms;u.tInput.value=layerTex;u.tDepth.value=layerRT.rt.depthTexture;
+        u.uTexel.value.set(1/layerRT.w,1/layerRT.h);u.uLens.value.set(lens.focusDistance,lens.focusRange,lens.blurRadius*layerRT.h/1080,0);u.uClip.value.set(perspective.near,perspective.far);u.uAperture.value.set(opts.dof?.blades??12,opts.dof?.anamorphic??1);
+        this.drawQuad(this.dofMat,out);layerTex=out.rt.texture;
+      }
+      const displacement=item.type==='layer'?item.displacement:undefined;
+      if(displacement?.enabled&&displacement.sourceId!==item.id){const source=byId.get(displacement.sourceId);
+        if(source?.objects.length){renderMatteSource(source);const out=layerTex===fxTarget.rt.texture?tmpTarget:fxTarget,u=this.displacementMat.uniforms;u.tInput.value=layerTex;u.tMap.value=matteRT.rt.texture;u.uAmount.value.set(displacement.x/opts.width,-displacement.y/opts.height);u.uChannels.value.set(CHANNELS.indexOf(displacement.channelX),CHANNELS.indexOf(displacement.channelY));u.uEdge.value=displacement.edge==='repeat'?2:displacement.edge==='clamp'?1:0;this.drawQuad(this.displacementMat,out);layerTex=out.rt.texture}
+      }
+      if(itemMatte){const src=byId.get(itemMatte.sourceId);renderMatteSource(src);matteTex=matteRT.rt.texture}
       const compositeMask = hasMask && !(maskOrder === 'before' && stackReady(itemEffects)) ? item.mask! : null;
       const blend = item.blend || 'normal';
       this.composite(layerTex, acc.rt.texture, {
         mask: compositeMask,
+        premultiplied:fuse&&!nested,
         matteTex,
         matte: itemMatte?.type,
         pin: itemPin || null,
@@ -851,6 +1086,15 @@ export class FlintCompositor {
       this.stats.layers++;
     }
 
+
+      return acc;
+    };
+    let acc=renderItems(opts.items,0,[a,b],opts.background);
+    if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
+    if(opts.temporal)this.history.end();
+    if(plan.bytes+reserve+this.targetPool.bytes>budget)this.targetPool.clear();
+    this.updateTargetStats();
+    this.stats.fxProfile=this.fxProfiler.snapshot();
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
@@ -864,9 +1108,7 @@ export class FlintCompositor {
     if (opts.background) r.setClearColor(new THREE.Color(opts.background), 1);
     else r.setClearColor(0x000000, 0);
     r.clear(true, true, true);
-    this.quad.material = this.blitMat;
-    r.render(this.quadScene, this.quadCam);
-    this.stats.passes++;
+    this.drawQuad(this.blitMat,null);
     this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     return true;
   }

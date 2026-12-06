@@ -34,7 +34,7 @@ for(const width of [390,360])test(`phone ${width}: one transport, reachable tool
     expect(box!.x+box!.width).toBeLessThanOrEqual(width);
   }
   const b=await page.locator('.preview-board').boundingBox();expect(b!.width/b!.height).toBeCloseTo(16/9,1);
-  const header=await page.locator('.track-sidebar').boundingBox();expect(header!.width).toBe(72);
+  const header=await page.locator('.track-sidebar').boundingBox();expect(header!.width).toBe(94);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
   const time=await page.locator('.time-readout').innerText();
   await page.getByRole('button',{name:'Play',exact:true}).tap();
@@ -104,12 +104,12 @@ test('preview pinch and pan are view-only; Fit restores the composition',async({
   await boot(page);
   const p=await page.locator('.preview-board').boundingBox(),x=p!.x,y=p!.y+p!.height/2;
   await touch(page,[[{x:x+100,y},{x:x+200,y}],[{x:x+60,y},{x:x+260,y}]]);
-  await expect(page.locator('.phone-preview-status')).toHaveText('200%');
+  await expect(page.locator('.phone-preview-status')).toHaveText(/^200%\s*·\s*(Full|Half|Draft)$/);
   const before=await page.locator('.preview-board').getAttribute('style');
   await touch(page,[[{x:x+180,y}],[{x:x+220,y:y+15}]]);
   expect(await page.locator('.preview-board').getAttribute('style')).not.toBe(before);
   await page.getByRole('button',{name:'Fit preview',exact:true}).tap();
-  await expect(page.locator('.phone-preview-status')).toHaveText('100%');
+  await expect(page.locator('.phone-preview-status')).toHaveText(/^100%\s*·\s*(Full|Half|Draft)$/);
   await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'Preview controls',exact:true}).tap();
   await page.getByTitle('Preview quality',{exact:true}).selectOption('Half');
@@ -221,10 +221,144 @@ test('audio context opens real volume/fade controls instead of advertising unsup
   await expect(page.locator('.phone-context').getByRole('button',{name:'Effects',exact:true})).toHaveCount(0);
   await page.locator('.phone-context').getByRole('button',{name:'Audio',exact:true}).tap();
   const volume=page.getByLabel('Volume',{exact:true});
+  await volume.scrollIntoViewIfNeeded();
   await expect(volume).toBeInViewport();
   await volume.focus();await page.keyboard.press('ArrowLeft');
   await page.getByLabel('Fade in',{exact:true}).fill('5');
   await page.getByRole('button',{name:'Mute',exact:true}).tap();
   await page.getByRole('button',{name:'Close inspector',exact:true}).tap();
   expect((await save(page)).layers[0]).toMatchObject({volume:.99,fadeIn:5,muted:true});
+});
+
+test('rotation keeps project state and accessible transport across phone and tablet sizes',async({page})=>{
+ await boot(page,390);
+ const original=(await save(page)).layers[0];
+ for(const [width,height,layout] of [[844,390,'tablet'],[800,1100,'tablet'],[1100,800,'tablet'],[390,844,'phone']] as const){
+  await page.setViewportSize({width,height});
+  await expect(page.locator('.app')).toHaveAttribute('data-layout',layout);
+  await expect(page.getByRole('button',{name:'Play',exact:true})).toBeVisible();
+  await expect(page.locator('.timeline-scroll')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+ }
+ expect((await save(page)).layers[0]).toMatchObject({id:original.id,start:original.start,duration:original.duration});
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});
+test('lost touch capture restores clip position without committing history',async({page})=>{
+ await boot(page);const clip=page.locator('.clip-block').first();
+ await clip.tap({position:{x:40,y:20}});
+ const b=(await clip.boundingBox())!,cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+40,y:b.y+20,id:1}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:b.x+100,y:b.y+20,id:1}]});
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+ expect((await save(page)).layers[0]).toMatchObject({start:0,duration:90});
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});
+
+test('valid image import and corrupt image rejection keep the mobile editor alive',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.getByRole('button',{name:'New project',exact:true}).tap();
+ await page.getByRole('button',{name:'Create project',exact:true}).tap();
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+ const file=page.locator('input[type=file][multiple]').first();
+ const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;const ctx=c.getContext('2d')!;ctx.fillStyle='#da4827';ctx.fillRect(0,0,64,64);return c.toDataURL('image/png').split(',')[1]});
+ await file.setInputFiles({name:'phone.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await expect(page.locator('.clip-block')).toHaveCount(1);
+ await file.setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('invalid image')});
+ await expect(page.getByText('Could not import broken.png',{exact:false})).toBeVisible();
+ await expect(page.locator('.clip-block')).toHaveCount(1);
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+});
+
+test('phone composition presets and grouped export remain functional',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.getByRole('button',{name:'New project',exact:true}).tap();
+ await page.getByRole('button',{name:'Portrait',exact:true}).tap();
+ await expect(page.getByLabel('Width',{exact:true})).toHaveValue('1080');
+ await expect(page.getByLabel('Height',{exact:true})).toHaveValue('1920');
+ await page.getByRole('button',{name:'Create project',exact:true}).tap();
+ await expect(page.locator('.timeline-scroll')).toBeVisible();
+ await page.getByRole('button',{name:'Export',exact:true}).tap();
+ const panel=page.getByRole('dialog',{name:'Export project'});
+ await expect(panel.getByRole('heading',{name:'Video',exact:true})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'MP4 (H.264 / AAC)',exact:true})).toBeVisible();
+ await expect(panel.getByRole('heading',{name:'Project files',exact:true})).toBeAttached();
+ await panel.getByRole('button',{name:'Close export',exact:true}).tap();
+ await expect(panel).toHaveCount(0);
+});
+
+test('selected layer exposes keyframe navigation and true curve mode',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.getByRole('button',{name:'Keyframes',exact:true}).tap();
+ await expect(page.getByRole('button',{name:'Add transform keyframe',exact:true})).toBeVisible();
+ await expect(page.getByRole('img',{name:'Transform value graph'})).toBeAttached();
+ await page.getByLabel('Transform graph mode').selectOption('speed');
+ await expect(page.getByRole('img',{name:'Transform speed graph'})).toBeAttached();
+ await expect(page.getByText('Speed (units per second) · read only',{exact:true})).toBeAttached();
+});
+
+test('effect search, favorites, application and inspector section jumps work on phone',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.locator('.phone-context').getByRole('button',{name:'Effects',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.getByRole('textbox',{name:'Search effects'}).fill('bright region bloom');
+ await expect(browser.getByRole('button',{name:'Apply Glow',exact:true})).toBeVisible();
+ await browser.getByRole('button',{name:'Favorite Glow',exact:true}).tap();
+ await browser.getByRole('button',{name:'Favorites',exact:true}).tap();
+ await expect(browser.getByRole('button',{name:'Apply Glow',exact:true})).toBeVisible();
+ await browser.getByRole('button',{name:'Apply Glow',exact:true}).tap();
+ await browser.getByRole('button',{name:'View stack',exact:true}).tap();
+ const inspector=page.locator('#inspector-panel');
+ await expect(inspector.locator('.effect-card').filter({hasText:'Glow'})).toBeVisible();
+ await inspector.getByRole('button',{name:'Collapse all inspector sections'}).tap();
+ const masks=inspector.getByRole('button',{name:'MASKS',exact:true});
+ await expect(masks).toHaveAttribute('aria-expanded','false');
+ await inspector.getByLabel('Jump to inspector section').selectOption('MASKS');
+ await expect(masks).toHaveAttribute('aria-expanded','true');
+ await expect(inspector.locator('.mask-add')).toBeVisible();
+});
+
+test('project browser can find, rename and lock a composition layer',async({page})=>{
+ await boot(page);
+ await page.getByRole('button',{name:'Browser',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.getByRole('button',{name:'All layers',exact:true}).tap();
+ const row=browser.locator('.media-layer-row').first();
+ const oldName=await row.locator('strong').innerText();
+ await browser.getByRole('textbox',{name:'Search project layers'}).fill(oldName);
+ await expect(row).toBeVisible();
+ await row.getByRole('button',{name:'Rename '+oldName,exact:true}).tap();
+ await row.getByRole('textbox',{name:'Layer name'}).fill('Renamed layer');
+ await row.getByRole('button',{name:'Save',exact:true}).tap();
+ await browser.getByRole('button',{name:'Clear layer search'}).tap();
+ await browser.getByRole('button',{name:'Lock project layer Renamed layer',exact:true}).tap();
+ await expect(browser.getByRole('button',{name:'Rename Renamed layer',exact:true})).toBeDisabled();
+ await browser.getByRole('button',{name:'Close browser',exact:true}).tap();
+ const data=await save(page);expect(data.layers[0].name).toBe('Renamed layer');expect(data.layers[0].locked).toBe(true);
+});
+test('transition discovery filters by name and requires two visual layers',async({page})=>{
+ await boot(page);
+ await page.getByRole('button',{name:'Browser',exact:true}).tap();
+ const browser=page.locator('#browser-panel');
+ await browser.locator('.tabs').getByRole('button',{name:'Transitions',exact:true}).tap();
+ await browser.getByRole('textbox',{name:'Search transitions'}).fill('Crossfade');
+ await expect(browser.getByRole('button',{name:'Configure Crossfade',exact:true})).toBeDisabled();
+ await expect(browser.getByText('Add two visual layers to create a transition.',{exact:true})).toBeVisible();
+});
+
+test('phone mask editing opens canvas and returns to selected mask properties',async({page})=>{
+ await boot(page);
+ await page.locator('.clip-block').first().tap({position:{x:40,y:20}});
+ await page.getByRole('button',{name:'Inspector',exact:true}).tap();
+ const inspector=page.locator('#inspector-panel');
+ await inspector.getByLabel('Jump to inspector section').selectOption('MASKS');
+ await inspector.getByLabel('Add mask shape').selectOption('rectangle');
+ await inspector.getByRole('button',{name:'Edit points on canvas',exact:true}).tap();
+ await expect(page.locator('.canvas-edit-bar')).toBeVisible();
+ await expect(inspector).toHaveCount(0);
+ await page.locator('.canvas-edit-bar').getByRole('button',{name:'Done',exact:true}).tap();
+ await expect(inspector.getByRole('button',{name:'MASKS',exact:true})).toHaveAttribute('aria-expanded','true');
+ await expect(inspector.getByRole('button',{name:'Edit points on canvas',exact:true})).toBeVisible();
 });

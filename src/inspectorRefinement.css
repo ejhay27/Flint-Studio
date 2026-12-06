@@ -1,0 +1,23 @@
+/* Compact inspector navigation; existing section layout and control behavior remain intact. */
+.right-panel .inspector-navigation{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border-bottom:1px solid var(--line);min-width:0}
+.inspector-search{display:flex;align-items:center;gap:7px;padding:0 8px;border:1px solid var(--line);border-radius:5px;min-width:0;background:var(--panel)}
+.inspector-search input{min-width:0;flex:1;width:0;border:0;background:transparent;outline:none;padding:7px 0}
+.inspector-search:focus-within{outline:1px solid var(--accent)}
+.inspector-navigation-row{display:flex;align-items:center;gap:5px;min-width:0}
+.inspector-navigation-row select{flex:1;min-width:0;width:0}
+.inspector-navigation-row button{white-space:nowrap;font-size:11px;padding:4px 6px}
+.inspector-search-results{max-height:240px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:5px}
+.inspector-search-results small{display:block;padding:7px 9px 3px;color:var(--text-muted);font-size:10px;letter-spacing:.035em}
+.inspector-search-results button{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;padding:7px 9px;border-radius:0;background:transparent}
+.inspector-search-results p{padding:8px;margin:0;font-size:12px;color:var(--text-muted)}
+.right-panel .accordion-toggle{min-width:0;text-align:left}
+.right-panel .accordion-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right-panel .accordion-content .inline-setting{min-width:0;gap:8px}
+.right-panel .accordion-content .inline-setting input:not([type=checkbox]):not([type=color]),.right-panel .accordion-content .inline-setting select{min-width:0;max-width:58%}
+.right-panel .accordion-content .action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.right-panel .accordion-content .action-grid button{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+.asset-bin{min-height:0;flex:none;border-bottom:1px solid var(--line)}
+.asset-bin .media-layer-results{max-height:280px;overflow:auto;overscroll-behavior:contain}
+.asset-bin .media-layer-main{min-width:0}
+.asset-bin .media-layer-main strong{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:699px){.right-panel .inspector-navigation{padding:8px 12px}.inspector-navigation-row button{min-height:44px}.inspector-search input,.inspector-search-results button{min-height:44px}.inspector-search-results{max-height:200px}.asset-bin .media-layer-results{max-height:32dvh}}

@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
-      - run: npm ci || npm install
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
       - run: npx tsc -b
       - run: npm run build
       - run: npm run test:unit
@@ -27,8 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
-      - run: npm ci || npm install
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
       # SwiftShader provides software WebGL so functional rendering tests can run
       # on CI runners without a physical GPU. These are not GPU benchmarks.
       - run: npx playwright install --with-deps chromium
@@ -38,15 +38,21 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           mkdir -p test-results/media
-          find test-results -path test-results/media -prune -o -name '*.webm' -print -exec cp {} test-results/media/ \; || true
-          for f in test-results/media/*.webm; do
-            [ -e "$f" ] || { echo "no exported webm found"; continue; }
-            ffprobe -v error -show_entries format=duration,format_name:stream=index,codec_name,codec_type,width,height,avg_frame_rate -of json "$f" | tee "$f.ffprobe.json"
-            ffprobe -v error -select_streams v:0 -show_frames -show_entries frame=pts_time,pkt_duration_time -of csv "$f" > "$f.frames.csv"
-            sed -n '1,20p' "$f.frames.csv"
-            ffmpeg -v error -i "$f" -f null - && echo "decode ok"
-            ffmpeg -v error -i "$f" -vf "select=eq(n\,0)" -frames:v 1 "$f.frame0.png" || true
-          done
+          # Preserve individual test directories; never overwrite exports sharing a filename.
+          count=0
+          while IFS= read -r -d '' f; do
+            count=$((count+1))
+            ext="${f##*.}"
+            target="test-results/media/export-$count.$ext"
+            cp "$f" "$target"
+            ffprobe -v error -show_entries format=duration,format_name:stream=index,codec_name,codec_type,width,height,avg_frame_rate -of json "$target" | tee "$target.ffprobe.json"
+            ffprobe -v error -select_streams v:0 -show_frames -show_entries frame=pts_time,pkt_duration_time -of csv "$target" > "$target.frames.csv"
+            sed -n '1,20p' "$target.frames.csv"
+            # A decode failure must fail the job, not merely omit a success message.
+            ffmpeg -v error -xerror -i "$target" -f null -
+            ffmpeg -v error -xerror -i "$target" -vf "select=eq(n\\,0)" -frames:v 1 "$target.frame0.png"
+          done < <(find test-results -path test-results/media -prune -o -type f \( -name '*.webm' -o -name '*.mp4' \) -print0)
+          echo "Decoded $count exported media files (codec availability can cause test skips)."
       - name: Upload browser report
         if: always()
         uses: actions/upload-artifact@v4

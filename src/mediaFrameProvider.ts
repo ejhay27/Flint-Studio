@@ -1,3 +1,6 @@
+import {interpolateVideoCanvases} from './opticalFlow';
+import {blendSamples} from './timeRemap';
+import {videoSourceFrame,type SpeedRamp} from './retiming';
 /**
  * Frame-accurate media sampling for deterministic export.
  *
@@ -5,14 +8,15 @@
  * continuously (fractional frames), while source frames are requested by an
  * explicit media timestamp derived from clip start, source in-point and rate.
  * A seek is never treated as complete just because `currentTime` was assigned:
- * the provider waits for `seeked` (and `requestVideoFrameCallback` where
- * available), matches the request token and rejects stale results.
+ * the provider waits for `seeked`, serializes requests and rejects stale
+ * results. HTMLMediaElement timing is an approximation of decoded PTS.
  */
 
 export type VideoLike = {
   currentTime: number;
   readyState: number;
   paused?: boolean;
+  seeking?: boolean;
   duration?: number;
   addEventListener(type: string, fn: () => void): void;
   removeEventListener(type: string, fn: () => void): void;
@@ -31,6 +35,7 @@ export type ClipTiming = {
   inPoint?: number;
   /** Playback rate (1 = normal). */
   rate?: number;
+  speedRamp?: SpeedRamp;
   /** Source duration in seconds, when known. */
   sourceDuration?: number;
 };
@@ -44,7 +49,7 @@ export function sourceTimeForClip(compFrame: number, clip: ClipTiming): number |
   const compSeconds = compFrame / Math.max(1, clip.compFps);
   const startSeconds = clip.start / Math.max(1, clip.compFps);
   const rate = clip.rate && clip.rate > 0 ? clip.rate : 1;
-  const t = (compSeconds - startSeconds) * rate + (clip.inPoint || 0);
+  const t = videoSourceFrame((compSeconds-startSeconds)*clip.compFps,(clip.inPoint||0)*clip.compFps,rate,clip.speedRamp)/clip.compFps;
   const capped = clip.sourceDuration !== undefined ? Math.min(clip.sourceDuration, Math.max(0, t)) : Math.max(0, t);
   return Number.isFinite(capped) ? capped : null;
 }
@@ -104,6 +109,7 @@ export class FrameCache<T> {
       this.used -= existing.bytes;
       this.map.delete(key);
     }
+    if(bytes>this.budgetBytes)return;
     this.map.set(key, { value, bytes });
     this.used += bytes;
     for (const [k, entry] of this.map) {
@@ -141,9 +147,11 @@ export class VideoFrameProvider {
   private queue: Waiter[] = [];
   private busy = false;
   private disposed = false;
-  private onSeeked = () => this.settle(null);
+  private onSeeked = () => { if (!this.video.seeking && this.video.readyState >= 2) this.settle(null); };
+  private onLoadedData = () => { if (this.current && this.video.seeking === false && this.video.readyState >= 2 && Math.abs(this.video.currentTime-this.current.time)<1e-4) this.settle(null); };
   private onError = () => this.settle(new MediaFrameError('Video element failed while seeking'));
   private static registry = new WeakMap<VideoLike, VideoFrameProvider>();
+  static release(video:VideoLike){const provider=this.registry.get(video);if(provider){provider.dispose();this.registry.delete(video)}}
   /** One provider per video element so seeks never interleave. */
   static for(video: VideoLike, timeoutMs = 4000) {
     let p = VideoFrameProvider.registry.get(video);
@@ -160,6 +168,7 @@ export class VideoFrameProvider {
   constructor(video: VideoLike, private timeoutMs = 4000) {
     this.video = video;
     video.addEventListener('seeked', this.onSeeked);
+    video.addEventListener('loadeddata', this.onLoadedData);
     video.addEventListener('error', this.onError);
   }
 
@@ -169,13 +178,19 @@ export class VideoFrameProvider {
     if (!(this.video.readyState >= 2)) {
       return Promise.reject(new MediaFrameError('Media is not ready (metadata/decoded frame unavailable)'));
     }
+    if (!Number.isFinite(time) || time < 0) return Promise.reject(new MediaFrameError('Invalid source time'));
     const target = quantiseTime(time);
     return new Promise<FrameResult>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.queue = this.queue.filter(w => w.timer !== timer);
-        reject(new MediaFrameError(`Timed out waiting for media frame at ${target.toFixed(3)}s`));
-        this.busy = false;
-        this.pump();
+        const error = new MediaFrameError(`Timed out waiting for media frame at ${target.toFixed(3)}s`);
+        if (this.current?.timer === timer) {
+          // The native seek cannot be cancelled reliably. Do not let its late
+          // seeked event settle a subsequent request on this provider.
+          this.shutdown(error);
+        } else {
+          this.queue = this.queue.filter(w => w.timer !== timer);
+          reject(error);
+        }
       }, this.timeoutMs);
       this.queue.push({ time: target, token: ++this.token, resolve, reject, timer });
       this.pump();
@@ -189,6 +204,8 @@ export class VideoFrameProvider {
     this.busy = true;
     this.current = next;
     try {
+      if((this.confirmedTime===next.time||this.video.paused===true&&this.video.seeking===false)&&Math.abs(this.video.currentTime-next.time)<1e-6&&this.video.readyState>=2&&!this.video.seeking){this.settle(null);return}
+      this.confirmedTime=undefined;
       this.video.currentTime = next.time;
     } catch (e) {
       this.finish(next, undefined, e);
@@ -196,6 +213,7 @@ export class VideoFrameProvider {
   }
 
   private current: Waiter | null = null;
+  private confirmedTime: number | undefined;
 
   private settle(error: unknown) {
     const waiting = this.current;
@@ -209,6 +227,7 @@ export class VideoFrameProvider {
     // A seek does not have to land on the requested timestamp: it is valid when
     // the requested time falls inside the returned frame's presentation interval.
     const cls = frameClassFor(interval, waiting.time);
+    this.confirmedTime=cls==='exact'?waiting.time:undefined;
     this.finish(waiting, { time: mediaTime, interval, exact: cls === 'exact', stale: cls === 'stale' });
   }
 
@@ -221,15 +240,19 @@ export class VideoFrameProvider {
     this.pump();
   }
 
-  dispose() {
+  dispose() { this.shutdown(new MediaFrameError('Provider disposed')); }
+
+  private shutdown(error: MediaFrameError) {
     this.disposed = true;
+    if(VideoFrameProvider.registry.get(this.video)===this)VideoFrameProvider.registry.delete(this.video);
     for (const w of this.queue) {
       clearTimeout(w.timer);
-      w.reject(new MediaFrameError('Provider disposed'));
+      w.reject(error);
     }
     this.queue = [];
-    if (this.current) this.finish(this.current, undefined, new MediaFrameError('Provider disposed'));
+    if (this.current) this.finish(this.current, undefined, error);
     this.video.removeEventListener('seeked', this.onSeeked);
+    this.video.removeEventListener('loadeddata', this.onLoadedData);
     this.video.removeEventListener('error', this.onError);
   }
 }
@@ -328,6 +351,27 @@ export async function snapshotMediaForFrame(
       continue;
     }
     const provider = VideoFrameProvider.for(entry.provider);
+    const sampling=entry.clip.speedRamp?.remap;
+    const blend=sampling&&sampling.sampling!=='nearest'?blendSamples(time,sampling.sourceFps,entry.clip.sourceDuration??Infinity):undefined;
+    if(blend&&blend.mix>0){
+      const w=entry.provider.videoWidth||0,h=entry.provider.videoHeight||0;
+      // Two full-resolution canvases are avoided: blend the second decode directly into the first snapshot.
+      if(w*h>0&&w*h<=8294400){
+        const a=await provider.frameAt(blend.a);
+        const snapshot=a.exact?captureSnapshot(entry.provider as unknown as CanvasImageSource,w,h,time):null;
+        if(snapshot){
+          const b=await provider.frameAt(blend.b),ctx=snapshot.canvas.getContext('2d');
+          if(b.exact&&ctx){
+            const source=entry.provider as unknown as CanvasImageSource;
+            if(sampling?.sampling==='flow'){
+              if(!interpolateVideoCanvases(snapshot.canvas,source,blend.mix,sampling.flowQuality||'balanced')&&blend.mix>=.5){ctx.clearRect(0,0,w,h);ctx.drawImage(source,0,0,w,h)}
+            }else{ctx.globalAlpha=blend.mix;ctx.drawImage(source,0,0,w,h);ctx.globalAlpha=1}
+            snapshots.push({id:entry.id,snapshot,time});continue
+          }
+          snapshot.canvas.width=snapshot.canvas.height=1;
+        }
+      }
+    }
     const frame = await provider.frameAt(time);
     if (!frame.exact) {
       // Never render footage we know is the wrong frame.

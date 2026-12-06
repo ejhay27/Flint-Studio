@@ -102,3 +102,13 @@
   .export-modal .render-settings { grid-template-columns:1fr; }
   .export-modal .export-options button { min-height:64px; }
 }
+
+@media(max-width:699px) and (max-height:500px) and (orientation:landscape) {
+ .timeline-panel {height:30dvh;min-height:96px;max-height:150px}
+ .timeline-top {min-height:40px;height:40px}
+ .phone-context {min-height:48px;padding:0 4px}
+ .phone-context button {min-height:44px}
+ .preview-wrap {padding:28px 4px 4px}
+ .transport {height:44px;min-height:44px;padding:0 4px}
+ .mask-strip {display:none}
+}

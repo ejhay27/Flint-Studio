@@ -1,0 +1,18 @@
+[package]
+name = "flint-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "flint-core"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,56 @@
+name: Flint Rust Core
+on:
+  pull_request:
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-core.yml'
+      - 'src/nativeCore.ts'
+      - 'src/cinematic.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Install local codec test backend (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: cargo +stable test --locked
+        env:
+          FLINT_CODEC_TEST: ${{ runner.os == 'Linux' && '1' || '' }}
+      - run: cargo +stable build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flint-core-${{ matrix.os }}
+          path: |
+            native/target/release/flint-core
+            native/target/release/flint-core.exe
+            native/target/release/libflint_core.so
+            native/target/release/flint_core.dll
+          if-no-files-found: error
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup target add wasm32-unknown-unknown --toolchain stable
+      - run: cargo +stable build --manifest-path native/Cargo.toml --release --locked --lib --target wasm32-unknown-unknown
+      - run: node native/tests/wasm-smoke.mjs native/target/wasm32-unknown-unknown/release/flint_core.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flint-core-wasm
+          path: native/target/wasm32-unknown-unknown/release/flint_core.wasm
+          if-no-files-found: error

@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
+const b=await build({entryPoints:['src/strokeStyle.ts'],bundle:true,format:'esm',write:false});
+const {defaultStrokeStyle,normalizeStrokeStyle,strokeAt,setStrokeKey,gradientEndpoints}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+test('stroke styles validate unsafe or malformed saved fields',()=>{const s=normalizeStrokeStyle({width:999,dash:[4,0,-1,Infinity,10],cap:'invalid',colorA:'url(x)',miterLimit:0});assert.equal(s.width,256);assert.deepEqual(s.dash,[4,10]);assert.equal(s.cap,'butt');assert.equal(s.colorA,'#ffffff');assert.equal(s.miterLimit,1)});
+test('stroke width and dash offset interpolate independently',()=>{let s=defaultStrokeStyle();s=setStrokeKey(s,0,{width:2,dashOffset:0});s=setStrokeKey(s,10,{width:20,dashOffset:100});assert.deepEqual(strokeAt(s,5),{width:11,dashOffset:50});assert.deepEqual(strokeAt({...s,easing:'Ease in'},5),{width:6.5,dashOffset:25});assert.equal(setStrokeKey(s,10,{width:30,dashOffset:5}).keys.length,2)});
+test('gradient coordinates remain local and rotate around origin',()=>{const p=gradientEndpoints(90);assert.ok(Math.abs(p.x1)<1e-8);assert.equal(p.y1,-180);assert.equal(p.y2,180)});

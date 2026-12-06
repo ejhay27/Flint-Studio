@@ -1,0 +1,11 @@
+<resources>
+    <style name="FlintTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#111315</item>
+        <item name="android:statusBarColor">#111315</item>
+        <item name="android:navigationBarColor">#111315</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#DED2B7</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

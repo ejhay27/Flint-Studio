@@ -81,7 +81,7 @@ const inject = async (page: import('@playwright/test').Page, which: 'video' | 'a
     input.files = dt.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }, { kind: which, builder: (which === 'video' ? makeVideo : makeWav).toString(), timing: TIMING });
-  await page.waitForTimeout(800);
+  await expect(page.locator('.clip-block')).toHaveCount(which==='video'?1:2);
 };
 
 test.describe('offline export', () => {
@@ -114,12 +114,13 @@ test.describe('offline export', () => {
     await page.locator('.render-settings input[type="number"]').nth(2).fill(String(TIMING.startFrame));
     await page.locator('.render-settings input[type="number"]').nth(3).fill(String(TIMING.endFrame));
 
+    // Never accept an unexpected request to discard the soundtrack.
+    page.on('dialog', d => d.dismiss());
     const downloadPromise = page.waitForEvent('download', { timeout: 180_000 });
+    const failure=page.locator('#flint-export-progress').filter({hasText:/Video export failed:/}).waitFor({state:'visible',timeout:180_000}).then(async()=>{throw Error(await page.locator('#flint-export-progress').innerText())});
+    const outcome=Promise.race([downloadPromise,failure]);
     await page.getByRole('button', { name: /Offline render \(WebCodecs\)/i }).click();
-    // If the project has audio and Opus is unavailable the app asks for
-    // confirmation; accept only that explicit dialog.
-    page.on('dialog', d => d.accept());
-    const download = await downloadPromise;
+    const download = await outcome;
     expect(download.suggestedFilename()).toMatch(/\.webm$/);
     const savedTo = test.info().outputPath('export.webm');
     await download.saveAs(savedTo);

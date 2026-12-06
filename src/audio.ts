@@ -1,8 +1,11 @@
+import {connectRack,createMixGraph} from './audioProductionGraph';
+import {type AudioRack,type AudioBus,type AudioMix} from './audioProduction';
+import {detectBeatHits,normalizeBeatOptions,type BeatHit,type BeatOptions} from './beatDetection';
 /* Flint audio engine: decoding, waveform peaks, beat detection, automation and mixdown. */
 
 export type AudioKeyframe = { frame: number; volume: number; pan?: number };
 
-export type BeatAnalysis = { peaks: number[]; beats: number[]; bpm: number; duration: number };
+export type BeatAnalysis = { peaks: number[]; beats: number[]; bpm: number; duration: number; hits: BeatHit[]; options: BeatOptions };
 
 export type MixLayer = {
   id: string;
@@ -14,6 +17,8 @@ export type MixLayer = {
   fadeOut?: number;
   audioOffset?: number;
   audioKeys?: AudioKeyframe[];
+  audioRack?:AudioRack;
+  audioBus?:AudioBus;
   muted?: boolean;
   visible?: boolean;
 };
@@ -130,9 +135,10 @@ export function detectBeats(buffer: AudioBuffer): { beats: number[]; bpm: number
   return { beats, bpm: Math.round(bpm * 10) / 10 };
 }
 
-export async function analyzeAudio(buffer: AudioBuffer): Promise<BeatAnalysis> {
-  const { beats, bpm } = detectBeats(buffer);
-  return { peaks: computePeaks(buffer), beats, bpm, duration: buffer.duration };
+export async function analyzeAudio(buffer: AudioBuffer,input?:Partial<BeatOptions>): Promise<BeatAnalysis> {
+  const options=normalizeBeatOptions(input);
+  const {hits,bpm}=detectBeatHits(buffer,options);
+  return {peaks:computePeaks(buffer),beats:hits.map(h=>h.time),hits,bpm,duration:buffer.duration,options};
 }
 
 /* ------------------------------------------------------------------ */
@@ -291,9 +297,10 @@ export async function loadAsset(id: string): Promise<ArrayBuffer | undefined> {
 /* Mixdown and WAV encoding                                            */
 /* ------------------------------------------------------------------ */
 
-export async function renderMixdown(layers: MixLayer[], buffers: Map<string, AudioBuffer>, fps: number, durationFrames: number, sampleRate = 44100): Promise<AudioBuffer> {
+export async function renderMixdown(layers: MixLayer[], buffers: Map<string, AudioBuffer>, fps: number, durationFrames: number, sampleRate = 44100,mix?:AudioMix): Promise<AudioBuffer> {
   const seconds = Math.max(0.1, durationFrames / fps);
   const context = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+  const busGraph=mix||layers.some(l=>l.audioBus)?createMixGraph(context,context.destination,mix):undefined;
   let rendered = 0;
   for (const layer of layers) {
     const buffer = buffers.get(layer.id);
@@ -303,8 +310,8 @@ export async function renderMixdown(layers: MixLayer[], buffers: Map<string, Aud
     const gain = context.createGain();
     const panner = context.createStereoPanner();
     source.connect(gain);
-    gain.connect(panner);
-    panner.connect(context.destination);
+    connectRack(context,gain,panner,layer.audioRack);
+    panner.connect(busGraph?(layer.audioBus?busGraph.buses[layer.audioBus]:busGraph.master):context.destination);
     const startSec = Math.max(0, layer.start / fps);
     const offsetSec = Math.max(0, (layer.audioOffset || 0) / fps);
     const durationSec = Math.max(0, Math.min(layer.duration / fps, buffer.duration - offsetSec));
@@ -363,4 +370,42 @@ export function encodeWav(buffer: AudioBuffer): Blob {
     }
   }
   return new Blob([view.buffer], { type: 'audio/wav' });
+}
+
+/** Render a bounded sample window of the existing timeline audio mix.
+ * Preserve the original clip automation grid across window boundaries. */
+export async function renderMixdownWindow(layers:MixLayer[],buffers:Map<string,AudioBuffer>,fps:number,startSample:number,sampleCount:number,sampleRate=48000,mix?:AudioMix):Promise<AudioBuffer>{
+ if(!Number.isInteger(startSample)||startSample<0||!Number.isInteger(sampleCount)||sampleCount<1||sampleCount>sampleRate*10)throw Error('Invalid audio mix window');
+ const warm=layers.some(l=>l.audioRack?.enabled)||mix?.limiter?Math.min(startSample,Math.round(sampleRate*2)):0;
+ const context=new OfflineAudioContext(2,sampleCount+warm,sampleRate);
+ const busGraph=mix||layers.some(l=>l.audioBus)?createMixGraph(context,context.destination,mix):undefined;
+ const start=(startSample-warm)/sampleRate,end=(startSample+sampleCount)/sampleRate;
+ for(const layer of layers){
+  const buffer=buffers.get(layer.id);if(!buffer||layer.muted||layer.visible===false)continue;
+  const clipStart=Math.max(0,layer.start/fps),sourceOffset=Math.max(0,(layer.audioOffset||0)/fps);
+  const length=Math.max(0,Math.min(layer.duration/fps,buffer.duration-sourceOffset));
+  const lo=Math.max(start,clipStart),hi=Math.min(end,clipStart+length);if(hi<=lo)continue;
+  const source=context.createBufferSource();source.buffer=buffer;
+  const gain=context.createGain(),pan=context.createStereoPanner();source.connect(gain);connectRack(context,gain,pan,layer.audioRack);pan.connect(busGraph?(layer.audioBus?busGraph.buses[layer.audioBus]:busGraph.master):context.destination);
+  const steps=Math.max(2,Math.min(900,Math.ceil(length*24)));
+  const interval=length/steps;
+  const at=(i:number)=>layer.start+i*interval*fps;
+  const schedule=(param:AudioParam,fn:(l:MixLayer,f:number)=>number)=>{
+   const sample=(sec:number)=>{const t=Math.max(0,Math.min(steps,(sec-clipStart)/interval)),i=Math.floor(t),j=Math.min(steps,i+1),v=fn(layer,at(i));return v+(fn(layer,at(j))-v)*(t-i)};
+   param.setValueAtTime(sample(lo),lo-start);
+   for(let i=Math.max(1,Math.ceil((lo-clipStart)/interval));i<steps;i++){const sec=clipStart+i*interval;if(sec<=lo)continue;if(sec>=hi)break;param.linearRampToValueAtTime(fn(layer,at(i)),sec-start)}
+   param.linearRampToValueAtTime(sample(hi),hi-start);
+  };
+  schedule(gain.gain,audioGainAt);schedule(pan.pan,audioPanAt);
+  source.start(lo-start,sourceOffset+lo-clipStart,hi-lo);
+ }
+ const rendered=await context.startRendering();if(!warm)return rendered;const trimmed=context.createBuffer(2,sampleCount,sampleRate);for(let c=0;c<2;c++)trimmed.getChannelData(c).set(rendered.getChannelData(c).subarray(warm,warm+sampleCount));return trimmed;
+}
+/** Stereo signed PCM16 little endian; no full-length WAV allocation. */
+export function pcm16Stereo(buffer:{numberOfChannels:number;length:number;getChannelData:(c:number)=>Float32Array},start=0,count=buffer.length-start){
+ if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<0||start+count>buffer.length||buffer.numberOfChannels<1)throw Error('Invalid PCM slice');
+ const left=buffer.getChannelData(0),right=buffer.getChannelData(Math.min(1,buffer.numberOfChannels-1));
+ const bytes=new Uint8Array(count*4),view=new DataView(bytes.buffer);
+ for(let i=0;i<count;i++)for(let c=0;c<2;c++){const raw=(c?right:left)[start+i],v=Number.isFinite(raw)?Math.max(-1,Math.min(1,raw)):0;view.setInt16(i*4+c*2,Math.round(v*(v<0?32768:32767)),true)}
+ return bytes;
 }

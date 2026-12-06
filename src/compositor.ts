@@ -2,6 +2,7 @@ import {CHANNELS,MATTE_TYPES,EXTRA_BLENDS,extraBlend,type ChannelMatte,type Disp
 import * as THREE from 'three';
 import { compileEffectStack } from './effects';
 import {parseCube} from './cubeLut';
+import {SpareResourcePool,targetKey,targetBytes} from './spareResourcePool';
 import {normalizeDof,type DepthOfField} from './cinematic';
 
 /**
@@ -135,6 +136,11 @@ export type CompositorStats = {
   passes: number;
   targets: number;
   textureBytes: number;
+  spareTargets:number;
+  spareTextureBytes:number;
+  targetAllocations:number;
+  targetReuses:number;
+  targetEvictions:number;
   layers: number;
   adjustments: number;
   maskTextures: number;
@@ -420,7 +426,7 @@ void main(){
 `;
 /* ------------------------------------------------------------- resources */
 
-type Target = { rt: THREE.WebGLRenderTarget; w: number; h: number };
+type Target = { rt: THREE.WebGLRenderTarget; w: number; h: number; depth:boolean; sampleDepth:boolean };
 
 const stackReady = (fx: EffectUniforms | null | undefined) => !!(fx && fx.count > 0);
 
@@ -450,12 +456,14 @@ export class FlintCompositor {
   private floatTargets = false;
   private maxTextureSize = 2048;
   private directFrames=0;
+  private targetPool:SpareResourcePool<Target>;
 
   stats: CompositorStats = {
     mode: 'direct',
     passes: 0,
     targets: 0,
     textureBytes: 0,
+    spareTargets:0,spareTextureBytes:0,targetAllocations:0,targetReuses:0,targetEvictions:0,
     layers: 0,
     adjustments: 0,
     maskTextures: 0,
@@ -469,6 +477,8 @@ export class FlintCompositor {
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
+    const mobile=typeof location!=='undefined'&&location.origin==='https://appassets.androidplatform.net';
+    this.targetPool=new SpareResourcePool<Target>((mobile?16:32)*1024*1024,8,t=>this.disposeTarget(t));
     const anyRenderer = renderer as unknown as {
       getContext?: () => WebGLRenderingContext | null;
       capabilities?: { isWebGL2?: boolean };
@@ -538,6 +548,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   }
 
   private makeTarget(w: number, h: number, depth: boolean, sampleDepth=false): Target {
+    return this.targetPool.acquire(targetKey(w,h,depth,sampleDepth),()=>{
     const type = this.linear ? THREE.UnsignedByteType : THREE.UnsignedByteType;
     const rt = new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
@@ -551,37 +562,39 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     if(sampleDepth){rt.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);rt.depthTexture.minFilter=rt.depthTexture.magFilter=THREE.NearestFilter;}
     rt.texture.wrapS = THREE.ClampToEdgeWrapping;
     rt.texture.wrapT = THREE.ClampToEdgeWrapping;
-    return { rt, w, h };
+    return { rt, w, h,depth,sampleDepth };
+    });
   }
 
   private disposeTarget(t: Target | null) {
     if (t) {t.rt.depthTexture?.dispose();t.rt.dispose();}
   }
 
+  private retireTarget(t:Target|null){if(t)this.targetPool.retire(targetKey(t.w,t.h,t.depth,t.sampleDepth),t,targetBytes(t.w,t.h,t.depth))}
+  private updateTargetStats(){
+    const active=[this.a,this.b,this.layerRT,this.matteRT,this.fxRT,this.tmpRT,this.motionRT,...this.nestedTargets.flat()].filter((t):t is Target=>t!==null);
+    this.stats.targets=active.length;this.stats.textureBytes=active.reduce((n,t)=>n+targetBytes(t.w,t.h,t.depth),0);
+    this.stats.spareTargets=this.targetPool.size;this.stats.spareTextureBytes=this.targetPool.bytes;
+    this.stats.targetAllocations=this.targetPool.allocations;this.stats.targetReuses=this.targetPool.reuses;this.stats.targetEvictions=this.targetPool.evictions;
+  }
   private ensureSize(w: number, h: number, quality: number, sampleDepth=false) {
     const cap = Math.min(this.maxTextureSize, 4096);
     const scale = Math.min(quality, cap / Math.max(w, h));
     const tw = Math.max(2, Math.round(w * scale));
     const th = Math.max(2, Math.round(h * scale));
-    if (!this.a || this.a.w !== tw || this.a.h !== th) {
-      this.disposeTarget(this.a);
-      this.disposeTarget(this.b);
-      this.a = this.makeTarget(tw, th, false);
-      this.b = this.makeTarget(tw, th, false);
+    const same=(t:Target|null)=>t&&t.w===tw&&t.h===th;
+    if(!same(this.a)||!same(this.b)){
+      this.retireTarget(this.a);this.retireTarget(this.b);this.a=this.b=null;
+      this.a=this.makeTarget(tw,th,false);this.b=this.makeTarget(tw,th,false);
     }
-    if (!this.layerRT || this.layerRT.w !== tw || this.layerRT.h !== th || !!this.layerRT.rt.depthTexture!==sampleDepth) {
-      this.disposeTarget(this.layerRT);
-      this.disposeTarget(this.matteRT);
-      this.disposeTarget(this.fxRT);
-      this.disposeTarget(this.tmpRT);
-      this.layerRT = this.makeTarget(tw, th, true,sampleDepth);
-      this.matteRT = this.makeTarget(tw, th, true);
-      this.fxRT = this.makeTarget(tw, th, false);
-      this.tmpRT = this.makeTarget(tw, th, false);
+    if(!same(this.layerRT)||this.layerRT!.sampleDepth!==sampleDepth){
+      this.retireTarget(this.layerRT);this.layerRT=null;this.layerRT=this.makeTarget(tw,th,true,sampleDepth);
     }
-    const bytes = tw * th * 4 * (sampleDepth?7:6);
-    this.stats.targets = 6;
-    this.stats.textureBytes = bytes;
+    if(!same(this.matteRT)){this.retireTarget(this.matteRT);this.matteRT=null;this.matteRT=this.makeTarget(tw,th,true)}
+    if(!same(this.fxRT)){this.retireTarget(this.fxRT);this.fxRT=null;this.fxRT=this.makeTarget(tw,th,false)}
+    if(!same(this.tmpRT)){this.retireTarget(this.tmpRT);this.tmpRT=null;this.tmpRT=this.makeTarget(tw,th,false)}
+    if(this.motionRT&&!same(this.motionRT)){this.retireTarget(this.motionRT);this.motionRT=null}
+    this.updateTargetStats();
   }
 
   private lutFor(source:string|undefined){
@@ -678,7 +691,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
     this.a = this.b = this.layerRT = this.matteRT = this.fxRT = this.tmpRT = null;
     this.lastResult = null;
-    this.stats.targets=0;this.stats.textureBytes=0;
+    this.targetPool.clear();this.updateTargetStats();
   }
   dispose() {
     this.releaseRenderTargets();this.motionMat.dispose();
@@ -743,7 +756,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
   private renderMotionSamples(opts:RenderOptions,item:LayerPass,layerRT:Target):THREE.Texture|undefined{
     const samples=item.motionSamples;if(!samples||samples.length<2)return undefined;
     const r=this.renderer,scale=Math.min(1,1920/Math.max(layerRT.w,layerRT.h),Math.sqrt(2073600/(layerRT.w*layerRT.h))),w=Math.max(2,Math.round(layerRT.w*scale)),h=Math.max(2,Math.round(layerRT.h*scale));
-    if(!this.motionRT||this.motionRT.w!==w||this.motionRT.h!==h){this.disposeTarget(this.motionRT);this.motionRT=this.makeTarget(w,h,false)}
+    if(!this.motionRT||this.motionRT.w!==w||this.motionRT.h!==h){this.retireTarget(this.motionRT);this.motionRT=null;this.motionRT=this.makeTarget(w,h,false)}
     const target=this.motionRT;const prev=r.getRenderTarget(),auto=r.autoClear;
     try{
       r.setRenderTarget(target.rt);r.setClearColor(0,0);r.clear(true,false,false);r.setRenderTarget(prev);
@@ -820,7 +833,8 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
 
     const allObjects = opts.items.flatMap(i => (i.type === 'adjustment' ? [] : i.objects));
     if (!layered) {
-      if(++this.directFrames>=60&&this.a)this.releaseRenderTargets();
+      if(++this.directFrames>=60&&(this.a||this.targetPool.size))this.releaseRenderTargets();
+      this.updateTargetStats();
       this.setVisibility(opts.scene, new Set(allObjects), opts.always);
       const r = this.renderer;
       r.setRenderTarget(null);
@@ -838,7 +852,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     const depthOf=(items:RenderItem[]):number=>items.reduce((d,i)=>Math.max(d,i.type==='group'&&i.children?.length?1+depthOf(i.children):0),0);
     const depth=depthOf(opts.items);
     const budget=64*1024*1024;
-    let scale=Math.max(0.25, Math.min(1,opts.scale??1));
+    let scale=opts.offscreen?1:Math.max(Number.EPSILON,Math.min(1,opts.scale??1));
     const cappedScale=Math.min(scale,Math.min(this.maxTextureSize,4096)/Math.max(opts.width,opts.height));
     if(depth>3){this.stats.shaderErrors.push('Isolated group nesting exceeds 3 levels.');return false}
     if(depth&&Math.round(opts.width*cappedScale)*Math.round(opts.height*cappedScale)*8*depth>budget){
@@ -848,11 +862,11 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     this.ensureSize(opts.width,opts.height,scale,useDof);
     const tw=this.a!.w,th=this.a!.h;
     if(this.nestedTargets.some(pair=>pair[0].w!==tw||pair[0].h!==th)){
-      this.nestedTargets.forEach(pair=>pair.forEach(t=>this.disposeTarget(t)));this.nestedTargets=[];
+      this.nestedTargets.forEach(pair=>pair.forEach(t=>this.retireTarget(t)));this.nestedTargets=[];
     }
-    while(this.nestedTargets.length>depth)this.nestedTargets.pop()!.forEach(t=>this.disposeTarget(t));
+    while(this.nestedTargets.length>depth)this.nestedTargets.pop()!.forEach(t=>this.retireTarget(t));
     while(this.nestedTargets.length<depth)this.nestedTargets.push([this.makeTarget(tw,th,false),this.makeTarget(tw,th,false)]);
-    this.stats.targets+=depth*2;this.stats.textureBytes+=tw*th*8*depth;
+    this.updateTargetStats();
     const a = this.a!,
       b = this.b!,
       layerRT = this.layerRT!,
@@ -968,7 +982,7 @@ void main(){vec4 m=texture2D(tMap,vUv);vec2 p=vUv+(vec2(channel(m,uChannels.x),c
     };
     let acc=renderItems(opts.items,0,[a,b],opts.background);
     if(Math.abs(distortion)>.0001){const dst=acc===a?b:a;this.lensMat.uniforms.tInput.value=acc.rt.texture;this.lensMat.uniforms.uDistortion.value=distortion;this.lensMat.uniforms.uAspect.value=opts.width/opts.height;this.drawQuad(this.lensMat,dst);acc=dst}
-    if(this.motionRT){this.stats.targets++;this.stats.textureBytes+=this.motionRT.w*this.motionRT.h*4}
+    this.updateTargetStats();
     this.lastResult = acc;
     if (opts.offscreen) {
       this.stats.frameMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
+import {FlintCompositor} from './compositor';
 import {compileEffectStack,hexColor} from './effects';
 import {applyTransitionMotion} from './transitionMotion';
 import {transitionProgressAt,transitionRoleCode} from './transitionTiming';
@@ -22,9 +23,9 @@ export function TransitionPreview({definition,duration,fps,direction,intensity,c
  settings.current={definition,duration,fps,direction,intensity,color,easing};playingRef.current=playing;compareRef.current=compare;
  useEffect(()=>{
   const target=canvas.current;if(!target)return;let raf=0,last=0,lastKey='',disposed=false;
-  let renderer:THREE.WebGLRenderer|undefined,geo:THREE.PlaneGeometry|undefined;
+  let renderer:THREE.WebGLRenderer|undefined,geo:THREE.PlaneGeometry|undefined,compositor:FlintCompositor|undefined;
   const textures:THREE.Texture[]=[],materials:THREE.ShaderMaterial[]=[],meshes:THREE.Mesh[]=[];
-  const cleanup=()=>{if(disposed)return;disposed=true;cancelAnimationFrame(raf);geo?.dispose();materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());renderer?.dispose();renderer?.forceContextLoss()};
+  const cleanup=()=>{if(disposed)return;disposed=true;cancelAnimationFrame(raf);compositor?.dispose();geo?.dispose();materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());renderer?.dispose();renderer?.forceContextLoss()};
   setError('');
   try{
    renderer=new THREE.WebGLRenderer({canvas:target,alpha:false,antialias:false});renderer.setPixelRatio(1);renderer.setSize(W,H,false);renderer.setClearColor(0x181818,1);
@@ -56,7 +57,7 @@ export function TransitionPreview({definition,duration,fps,direction,intensity,c
         mat.uniforms.flintTransition.value.set(compareRef.current?0:s.definition.shader,progress,transitionRoleCode(incoming,s.direction),s.intensity);mat.uniforms.flintTransitionColor.value.set(...hexColor(dip));
         if(!compareRef.current)applyTransitionMotion(mesh,transition,progress,incoming,W,H,s.intensity);
        }
-       renderer!.render(scene,camera);if(shaderError)throw Error('Transition shader compilation failed');
+       if(s.definition.id==='crossfade'&&!compareRef.current){compositor??=new FlintCompositor(renderer!);compositor.render({scene,camera,width:W,height:H,background:'#181818',items:meshes.map((mesh,i)=>({type:'layer',id:'demo-'+i,objects:[mesh],crossfadePair:'demo'}))});if(compositor.stats.shaderErrors.length)throw Error(compositor.stats.shaderErrors[0]);}else renderer!.render(scene,camera);if(shaderError)throw Error('Transition shader compilation failed');
       }
      }
      raf=requestAnimationFrame(draw);

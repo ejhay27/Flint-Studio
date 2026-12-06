@@ -37,11 +37,13 @@ public final class MainActivity extends Activity {
     private SaveSession save;
     private NativeVideoBridge videoBridge;
     private NativeSourceBridge sourceBridge;
+    private NativeProxyBridge proxyBridge;
     private boolean destroyed;
     private PowerManager power;
     private PowerManager.OnThermalStatusChangedListener thermalListener;
     private void publishThermalStatus(int status){
         if(web==null||destroyed||status<0||status>6)return;
+        if(status>=3&&proxyBridge!=null)proxyBridge.cancel();
         web.evaluateJavascript("window.flintThermalStatus="+status+";window.dispatchEvent(new Event('flint:thermal'));",null);
     }
     private void publishCurrentThermalStatus(){
@@ -143,20 +145,23 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        videoBridge=new NativeVideoBridge(this);sourceBridge=new NativeSourceBridge(this);
+        videoBridge=new NativeVideoBridge(this);sourceBridge=new NativeSourceBridge(this);proxyBridge=new NativeProxyBridge(this);
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
             WebViewCompat.addWebMessageListener(web,"FlintSource",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
-                if(mainFrame&&isLocal(origin)&&!destroyed&&message.getType()==WebMessageCompat.TYPE_STRING)sourceBridge.message(message.getData(),reply,save!=null||videoBridge.active());
+                if(mainFrame&&isLocal(origin)&&!destroyed&&message.getType()==WebMessageCompat.TYPE_STRING)sourceBridge.message(message.getData(),reply,save!=null||videoBridge.active()||proxyBridge.active());
             });
             WebViewCompat.addWebMessageListener(web,"FlintVideo",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
                 if(!mainFrame||!isLocal(origin)||destroyed)return;
-                boolean blocked=save!=null||sourceBridge.active();
+                boolean blocked=save!=null||sourceBridge.active()||proxyBridge.active();
                 if(message.getType()==WebMessageCompat.TYPE_ARRAY_BUFFER){
                     if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER))videoBridge.binary(message.getArrayBuffer(),reply,blocked);
                     return;
                 }
                 if(blocked){try{MainActivity.reply(reply,new JSONObject(message.getData()).optString("id"),false,"Another native operation active");}catch(Exception ignored){}}
                 else videoBridge.message(message.getData(),reply);
+            });
+            WebViewCompat.addWebMessageListener(web,"FlintProxy",Collections.singleton(ORIGIN),(view,message,origin,mainFrame,reply)->{
+                if(mainFrame&&isLocal(origin)&&!destroyed&&message.getType()==WebMessageCompat.TYPE_STRING)proxyBridge.message(message.getData(),reply,save!=null||videoBridge.active()||sourceBridge.active());
             });
             WebViewCompat.addWebMessageListener(web,"FlintFiles",Collections.singleton(ORIGIN),
                 (view,message,origin,mainFrame,reply)->{
@@ -194,7 +199,7 @@ public final class MainActivity extends Activity {
             if(id.length()>64)throw new IOException("Invalid request");
             String op=msg.getString("op");
             if("begin".equals(op)){
-                if(save!=null||videoBridge.active()||sourceBridge.active())throw new IOException("Another save is active");
+                if(save!=null||videoBridge.active()||sourceBridge.active()||proxyBridge.active())throw new IOException("Another save is active");
                 long size=msg.getLong("size");
                 if(size<0||size>MAX_SAVE)throw new IOException("File exceeds 2 GiB save limit");
                 String name=msg.getString("name").replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_");
@@ -270,15 +275,16 @@ public final class MainActivity extends Activity {
         }
     }
     @Override public void onBackPressed(){
+        if(proxyBridge.active()){proxyBridge.cancel();Toast.makeText(this,"Cancelling proxy generation.",Toast.LENGTH_SHORT).show();return;}
         if(save!=null||videoBridge.active()||sourceBridge.active()){Toast.makeText(this,"Finish or cancel the current save first.",Toast.LENGTH_SHORT).show();return;}
         web.evaluateJavascript("(function(){var e=document.querySelector('[aria-label=\"Close inspector\"], [aria-label=\"Close browser\"]');if(e&&e.getClientRects().length){e.click();return true;}return false;})()",value->{
             if(!"true".equals(value))new AlertDialog.Builder(this).setMessage("Exit Flint Studio? Your most recent local autosave is retained.").setNegativeButton("Cancel",null).setPositiveButton("Exit",(d,w)->{checkpoint();finish();}).show();
         });
     }
     private void checkpoint(){if(web!=null&&!destroyed)web.evaluateJavascript("window.dispatchEvent(new Event('flint:checkpoint'))",null);}
-    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:"+(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL&&level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)+"}}))",null);}}
-    @Override public void onLowMemory(){super.onLowMemory();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:true}}))",null);}}
-    @Override protected void onPause(){checkpoint();super.onPause();if(web!=null)web.onPause();}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(proxyBridge!=null)proxyBridge.cancel();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:"+(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL&&level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)+"}}))",null);}}
+    @Override public void onLowMemory(){super.onLowMemory();if(proxyBridge!=null)proxyBridge.cancel();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:true}}))",null);}}
+    @Override protected void onPause(){if(proxyBridge!=null)proxyBridge.cancel();checkpoint();super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();publishCurrentThermalStatus();}
     @Override protected void onDestroy(){
         destroyed=true;
@@ -286,6 +292,7 @@ public final class MainActivity extends Activity {
         thermalListener=null;
         if(videoBridge!=null)videoBridge.close();
         if(sourceBridge!=null)sourceBridge.close();
+        if(proxyBridge!=null)proxyBridge.close();
         if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}
         if(save!=null)closeAsync(save);
         io.shutdown();

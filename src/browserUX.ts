@@ -8,7 +8,8 @@ export function findLayers(layers:Layer[],query:string,filter:string){
 }
 /** Same incoming-start boundary as the existing compositor; never extend clips. */
 export function transitionOverlap(from?:Layer,to?:Layer){
- if(!from||!to||from.id===to.id||!isTransitionClip(from)||!isTransitionClip(to)||from.start>to.start)return 0;
+ if(!from||!to||from.id===to.id||from.parentId!==to.parentId||!isTransitionClip(from)||!isTransitionClip(to)||from.start>to.start)return 0;
+ if(![from.start,from.duration,to.start,to.duration].every(Number.isFinite))return 0;
  return Math.max(0,Math.floor(Math.min(from.start+from.duration-to.start,to.duration)));
 }
 export function preferredTransitionPair(layers:Layer[],selected:string,frame:number){

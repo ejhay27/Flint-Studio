@@ -9,9 +9,10 @@ export function EffectCurveEditor(p:Props){
  const [open,setOpen]=useState(false),[selected,setSelected]=useState(p.definition.params[0]?.key||'');
  const param=p.definition.params.find(q=>q.key===selected)||p.definition.params[0];
  if(!param)return null;
+ if(!open)return <div className="fx-curve-editor"><button className="fx-curve-toggle" aria-expanded={false} onClick={()=>setOpen(true)}>Edit parameter curves</button></div>;
  const first=p.start,last=Math.max(first,p.start+p.duration-1),span=Math.max(1,last-first);
  const frame=Math.round(p.frame),track=fxTrack(p.effect,param.key).filter(k=>k.frame>=first&&k.frame<=last);
- const current=track.find(k=>k.frame===frame),prev=track.filter(k=>k.frame<frame).at(-1),next=track.find(k=>k.frame>frame);
+ const current=track.find(k=>k.frame===frame),prev=track.slice().reverse().find(k=>k.frame<frame),next=track.find(k=>k.frame>frame);
  const active=!!current&&!!next,curve=normalizeFxCurve(current?.curves?.[param.key]);
  const numeric=typeof param.initial==='number',sample=(f:number)=>animatedEffectParams(p.effect,f)[param.key]??param.initial;
  const min=param.min??0,max=Math.max(min+.00001,param.max??1);

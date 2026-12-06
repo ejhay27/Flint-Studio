@@ -70,6 +70,7 @@ export async function attachProxy(mediaId:string,file:File):Promise<ProxyInfo>{
   tx.oncomplete=()=>resolve();
   tx.onabort=tx.onerror=()=>reject(failure||tx.error||Error('Cannot save proxy'));
  })}finally{database.close()}
+ if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('flint:proxy-change',{detail:mediaId}));
  return info(record);
 }
 export async function removeProxy(mediaId:string):Promise<void>{
@@ -79,5 +80,15 @@ export async function removeProxy(mediaId:string):Promise<void>{
   tx.oncomplete=()=>resolve();
   tx.onabort=tx.onerror=()=>reject(tx.error||Error('Cannot remove proxy'));
  })}finally{database.close()}
+ if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('flint:proxy-change',{detail:mediaId}));
 }
 /** Metadata validation is not a content or frame-timing equivalence guarantee. */
+
+export async function loadProxyBlob(mediaId:string):Promise<Blob|undefined>{
+ const database=await db();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=database.transaction('proxies','readonly'),request=tx.objectStore('proxies').get(mediaId);
+  tx.oncomplete=()=>resolve((request.result as ProxyRecord|undefined)?.blob);
+  tx.onabort=tx.onerror=()=>reject(tx.error||Error('Cannot load proxy'));
+ })}finally{database.close()}
+}

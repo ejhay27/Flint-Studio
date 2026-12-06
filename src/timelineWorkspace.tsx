@@ -2,7 +2,7 @@ import {groupRows} from './groupHierarchy';
 import React,{memo,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Eye,EyeOff,Lock,Unlock,Volume2,MoreHorizontal,Video,Image,Music,Type,Shapes,Camera,Layers,Move,Diamond,AudioLines,ChevronRight,ChevronDown} from 'lucide-react';
 import {usePhoneTimeline,PhoneClipThumbnail} from './mobileWorkspace';
-import {moveLayers,trimLayer,snapFrame} from './timelineEdits';
+import {moveLayers,trimLayer,snapFrame,magneticDelta,linkedSelection} from './timelineEdits';
 import {visibleRulerTicks} from './editingUX';
 import type {Layer,Project} from './workspace';
 
@@ -14,7 +14,7 @@ export type TimelineActions={
   marker:(id:string,remove?:boolean)=>void;
 };
 type Props={collapsed:ReadonlySet<string>;onToggleGroup:(id:string)=>void;project:Project;selected:string;selectedIds:string[];zoom:number;multi:boolean;
-  snap:boolean;beatFrames:number[];snapBeats:number[];epoch:number;phone:boolean;actions:TimelineActions};
+  snap:boolean;magnetic:boolean;beatFrames:number[];snapBeats:number[];epoch:number;phone:boolean;actions:TimelineActions};
 const icon=(kind:Layer['kind'])=>({video:Video,image:Image,audio:Music,text:Type,shape:Shapes,camera:Camera,group:Layers,comp:Layers,null:Move,particle:Shapes,adjustment:Layers}[kind]);
 const fmt=(n:number,fps:number)=>`${Math.floor(n/fps)}s : ${n%fps}`;
 const pathCache=new WeakMap<number[],string>();
@@ -44,7 +44,8 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
   const targets=(exclude:string[])=>[0,total,playhead(),...(project.markers||[]).map(m=>m.frame),
     ...project.layers.filter(l=>!exclude.includes(l.id)).flatMap(l=>[l.start,l.start+l.duration])];
   const snap=(n:number,exclude=[selected])=>p.snapBeats.length?snapFrame(n,p.snapBeats,5):p.snap?snapFrame(n,targets(exclude),8/px):n;
-  const ids=(id:string)=>selectedIds.includes(id)?selectedIds:[id];
+  const ids=(id:string)=>linkedSelection(project.layers,selectedIds.includes(id)?selectedIds:[id]);
+  const snapMove=(id:string,n:number)=>{const l=project.layers.find(l=>l.id===id);if(!l)return n;return p.magnetic&&(p.snap||p.snapBeats.length)?l.start+magneticDelta(project.layers,ids(id),n-l.start,p.snapBeats.length?p.snapBeats:targets(ids(id)),p.snapBeats.length?5:8/px):snap(n,ids(id))};
   const edit=(id:string,patch:Partial<Layer>)=>actions.edit(doc=>{
     const layer=doc.layers.find(l=>l.id===id);if(!layer||layer.locked)return doc;
     if(patch.start!==undefined&&patch.duration===undefined)
@@ -54,7 +55,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
     return {...doc,layers:doc.layers.map(l=>l.id===id?trimLayer(l,edge,boundary,fps,total):l)};
   });
   const touch=usePhoneTimeline({enabled:true,project,selected,zoom,setZoom:actions.zoom,
-    select:id=>actions.select(id,p.multi),seek:actions.seek,snap,inspect:actions.inspect,edit,transition:actions.transition});
+    select:id=>actions.select(id,p.multi),seek:actions.seek,snap,snapMove,inspect:actions.inspect,edit,transition:actions.transition});
   useLayoutEffect(()=>{
     const el=scroll.current;if(!el)return;
     const measure=()=>measureView(el);
@@ -98,7 +99,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
       if(g.edge==='end')delete g.patch.start;
       g.node.style.left=`${next.start*px}px`;g.node.style.width=`${Math.max(24,next.duration*px)}px`;
     }else{
-      const candidate=snap(l.start+delta,ids(l.id));
+      const candidate=snapMove(l.id,l.start+delta);
       const next=moveLayers(project.layers,ids(l.id),candidate-l.start,fps,total).find(x=>x.id===l.id)!;
       g.patch={start:next.start};g.node.style.left=`${next.start*px}px`;
     }
@@ -133,7 +134,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
         <button aria-label={`${l.locked?'Unlock':'Lock'} ${l.name}`} onClick={e=>{e.stopPropagation();actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))}}>{l.locked?<Lock size={12}/>:<Unlock size={12}/>}</button>
         {l.kind==='audio'&&<button aria-label={`${l.muted?'Unmute':'Mute'} ${l.name}`} onClick={e=>{e.stopPropagation();actions.edit(doc=>({...doc,layers:doc.layers.map(x=>x.id===l.id?{...x,muted:!x.muted}:x)}))}}><Volume2 size={12}/></button>}
         <span className="group-indent" aria-hidden="true" style={{width:Math.min(3,rowById.get(l.id)?.depth||0)*6}}/>{l.kind==='group'&&!!rowById.get(l.id)?.childCount&&<button className="group-disclosure" aria-label={(p.collapsed.has(l.id)?'Expand ':'Collapse ')+l.name} aria-expanded={!p.collapsed.has(l.id)} onClick={e=>{e.stopPropagation();p.onToggleGroup(l.id)}}>{p.collapsed.has(l.id)?<ChevronRight size={16}/>:<ChevronDown size={16}/>}</button>}<span className="track-kind" data-kind={l.kind}>{React.createElement(icon(l.kind),{size:14})}</span><span className="track-title">{l.name}</span>
-        {[[l.masks?.length,'MSK'],[l.trackMatte,'MTT'],[l.track,'TRK'],[l.stabilize,'STB'],[l.cornerPin,'PIN'],[l.kind==='comp','CMP']].map(([show,label])=>show?<span key={String(label)} className="clip-tag">{String(label)}</span>:null)}
+        {[[l.masks?.length,'MSK'],[l.trackMatte,'MTT'],[l.track,'TRK'],[l.stabilize,'STB'],[l.cornerPin,'PIN'],[l.kind==='comp','CMP'],[l.clipLink,'LNK']].map(([show,label])=>show?<span key={String(label)} className="clip-tag">{String(label)}</span>:null)}
         <button className="more-layer" aria-label={`Properties of ${l.name}`} onClick={e=>{e.stopPropagation();actions.select(l.id);actions.inspect()}}><MoreHorizontal size={13}/></button>
       </div>)}
       <div style={{height:Math.max(0,rows.length-end)*row}}/>
@@ -189,7 +190,7 @@ export const TimelineTracks=memo(function TimelineTracks(p:Props){
                   transitionCleanup.current=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',abort)};
                   window.addEventListener('pointermove',move);window.addEventListener('pointerup',stop,{once:true});window.addEventListener('pointercancel',abort,{once:true});
                 }}>T</button>)}
-              {[...l.keys,...(l.vectorKeys||[]),...(l.trimPath?.keys||[]),...(l.strokeStyle?.keys||[]),...(l.shapeFill?.keys||[]),...(l.shapeModifiers||[]).flatMap(m=>m.keys),...(l.motionPath?.keys||[]),...(l.audioKeys||[]),...(l.effects||[]).flatMap(fx=>fx.keys),...(l.masks||[]).flatMap(m=>[...m.keys,...(m.propertyKeys||[])]),...(l.cornerPin?.keys||[])].filter(k=>k.frame>=l.start&&k.frame<l.start+l.duration).map((k,i)=><i key={i} className="diamond" style={{left:(k.frame-l.start)*px}} title={fmt(k.frame,fps)}/>)}
+              {[...l.keys,...(l.vectorKeys||[]),...(l.trimPath?.keys||[]),...(l.strokeStyle?.keys||[]),...(l.shapeFill?.keys||[]),...(l.shapeModifiers||[]).flatMap(m=>m.keys),...(l.motionPath?.keys||[]),...(l.audioKeys||[]),...(l.effects||[]).flatMap(fx=>fx.keys),...(l.masks||[]).flatMap(m=>[...m.keys,...(m.propertyKeys||[])]),...(l.cornerPin?.keys||[]),...(l.cameraLens?.keys||[])].filter(k=>k.frame>=l.start&&k.frame<l.start+l.duration).map((k,i)=><i key={i} className="diamond" style={{left:(k.frame-l.start)*px}} title={fmt(k.frame,fps)}/>)}
               <div className="clip-start-handle" role="slider" aria-label={`Trim start of ${l.name}`} aria-valuemin={0} aria-valuemax={l.start+l.duration-1}
                 aria-valuenow={l.start} aria-disabled={l.locked} tabIndex={0} onKeyDown={e=>trimKey(e,l,'start')} onPointerDown={e=>pointerDown(e,l,'start')}/>
               <div className="clip-handle" role="slider" aria-label={`Trim end of ${l.name}`} aria-valuemin={1} aria-valuemax={total-l.start}

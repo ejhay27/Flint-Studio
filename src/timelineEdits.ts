@@ -9,7 +9,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const shiftKeys = <T extends { frame: number }>(keys: T[], delta: number): T[] =>
   keys.map(key => ({ ...key, frame: key.frame + delta }));
 
-function shiftLayer(layer: Layer, delta: number): Layer {
+export function shiftLayer(layer: Layer, delta: number): Layer {
   if (!delta) return layer;
   return {
     ...layer,
@@ -54,7 +54,8 @@ function withSourceDelta(layer: TimedLayer, delta: number): Layer {
 
 /** Move unlocked selected clips by one shared, composition-bounded frame delta. */
 export function moveLayers(layers: Layer[], ids: string[], deltaFrames: number, _fps: number, total: number): Layer[] {
-  const selected = new Set(ids);
+  const selected = new Set(linkedSelection(layers,ids));
+  if(layers.some(l=>selected.has(l.id)&&l.locked&&!!l.clipLink))return layers;
   const moving = layers.filter(layer => selected.has(layer.id) && !layer.locked);
   if (!moving.length || !Number.isFinite(deltaFrames) || !Number.isFinite(total)) return layers;
   const min = -Math.min(...moving.map(layer => layer.start));
@@ -89,7 +90,7 @@ export function splitLayer(layer: Layer, frame: number, _fps: number, newId: str
   if (cut <= layer.start || cut >= end) return [layer];
   return [
     { ...layer, duration: cut - layer.start },
-    { ...withSourceDelta(layer, cut - layer.start), id: newId, start: cut, duration: end - cut },
+    { ...withSourceDelta(layer, cut - layer.start), id: newId, clipLink:undefined, start: cut, duration: end - cut },
   ];
 }
 
@@ -139,4 +140,68 @@ export function reorderLayers(layers: Layer[], ids: string[], direction: -1 | 1)
     }
   }
   return result;
+}
+
+/** Linked clips translate as a unit; their source times and absolute keys retain alignment. */
+export function linkedSelection(layers:Layer[],ids:string[]):string[]{
+ const selected=new Set(ids),links=new Set(layers.filter(l=>selected.has(l.id)&&l.clipLink).map(l=>l.clipLink));
+ return layers.filter(l=>selected.has(l.id)||l.clipLink&&links.has(l.clipLink)).map(l=>l.id);
+}
+export function setClipLink(layers:Layer[],ids:string[],link:string|undefined):Layer[]{
+ const chosen=layers.filter(l=>ids.includes(l.id));if(!chosen.length||chosen.some(l=>l.locked)||link&&chosen.length<2)return layers;
+ const expanded=new Set(linkedSelection(layers,ids));if(layers.some(l=>expanded.has(l.id)&&l.locked))return layers;
+ return layers.map(l=>expanded.has(l.id)?{...l,clipLink:link&&ids.includes(l.id)?link:undefined}:l);
+}
+/** Snap either edge of every moving clip, including linked members. */
+export function magneticDelta(layers:Layer[],ids:string[],delta:number,targets:number[],threshold:number):number{
+ if(!Number.isFinite(delta))return 0;const selected=new Set(linkedSelection(layers,ids));let best=delta,dist=Infinity;
+ for(const l of layers)if(selected.has(l.id)&&!l.locked)for(const edge of [l.start,l.start+l.duration]){
+ const at=edge+delta,snap=snapFrame(at,targets,threshold),d=Math.abs(snap-at);
+ if(d>0&&(d<dist||d===dist&&snap-at<best-delta)){dist=d;best=delta+snap-at}
+ // Already aligned edges are the strongest candidate, not an invitation to snap somewhere else.
+ if(targets.some(t=>t===at))return delta;
+ }return best;
+}
+function mediaEnd(l:Layer,fps:number):number|undefined{
+ const sec=l.kind==='audio'?l.audioDuration:l.kind==='video'?l.videoSourceDuration:undefined;
+ return typeof sec==='number'&&Number.isFinite(sec)&&sec>0?sec*fps:undefined;
+}
+function canTrim(l:Layer,edge:'start'|'end',boundary:number,fps:number,total:number){
+ if(l.locked||l.clipLink)return undefined;
+ const next=trimLayer(l,edge,boundary,fps,total);
+ if((edge==='start'?next.start:next.start+next.duration)!==boundary)return undefined;
+ if(l.kind==='audio'||l.kind==='video'){
+ const limit=mediaEnd(l,fps);
+ if(l.kind==='video'&&l.speedRamp&&boundary!==(edge==='start'?l.start:l.start+l.duration))return undefined;
+ const extension=edge==='end'?next.duration>l.duration:next.start<l.start;
+ if(extension&&limit===undefined)return undefined;
+ if(limit!==undefined&&sourceOffset(next)+next.duration*sourceRate(next)>limit+1e-5)return undefined;
+ }
+ return next;
+}
+/** Slip source media without moving the clip or its timeline animation. */
+export function slipLayer(l:Layer,delta:number,fps:number):Layer{
+ if(l.locked||l.clipLink||!Number.isFinite(delta)||!['audio','video'].includes(l.kind)||l.kind==='video'&&l.speedRamp)return l;
+ const limit=mediaEnd(l,fps);if(limit===undefined)return l;
+ const max=limit-l.duration*sourceRate(l);if(max<0)return l;
+ const shift=clamp(Math.round(delta)*sourceRate(l),-sourceOffset(l),max-sourceOffset(l));
+ return withSourceDelta(l,shift/sourceRate(l));
+}
+/** Roll a shared boundary without changing the pair's combined span. */
+export function rollEdit(layers:Layer[],aId:string,bId:string,frame:number,fps:number,total:number):Layer[]{
+ const a=layers.find(l=>l.id===aId),b=layers.find(l=>l.id===bId);if(!a||!b||a.id===b.id||a.parentId!==b.parentId||a.start+a.duration!==b.start||!Number.isFinite(frame))return layers;
+ const cut=Math.round(frame);if(cut<=a.start||cut>=b.start+b.duration)return layers;
+ const left=canTrim(a,'end',cut,fps,total),right=canTrim(b,'start',cut,fps,total);if(!left||!right)return layers;
+ return layers.map(l=>l.id===a.id?left:l.id===b.id?right:l);
+}
+/** End ripple trim translates later siblings together. Overlapping or locked/linked clips block the operation. */
+export function rippleTrimEnd(layers:Layer[],id:string,frame:number,fps:number,total:number):Layer[]{
+ const l=layers.find(x=>x.id===id);if(!l||!Number.isFinite(frame))return layers;
+ const old=l.start+l.duration,next=canTrim(l,'end',Math.round(frame),fps,total);if(!next)return layers;
+ const delta=next.start+next.duration-old;if(!delta)return layers;
+ const siblings=layers.filter(x=>x.id!==id&&x.parentId===l.parentId);
+ if(siblings.some(x=>x.start<old&&x.start+x.duration>l.start))return layers;
+ const later=siblings.filter(x=>x.start>=old);
+ if(later.some(x=>x.locked||x.clipLink||x.kind==='group'||x.start+delta<0||x.start+x.duration+delta>total))return layers;
+ const ids=new Set(later.map(x=>x.id));return layers.map(x=>x.id===id?next:ids.has(x.id)?shiftLayer(x,delta):x);
 }

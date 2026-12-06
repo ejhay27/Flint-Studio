@@ -54,6 +54,7 @@ export function usePhoneTimeline(options:{
   setZoom:(n:number)=>void; select:(id:string)=>void; seek:(frame:number)=>void;
   edit:(id:string,patch:Partial<Layer>)=>void; inspect:()=>void;
   snap:(frame:number)=>number;
+  snapMove?:(id:string,frame:number)=>number;
   transition:(uid:string,duration?:number)=>void;
 }) {
   const latest=useRef(options);latest.current=options;
@@ -128,7 +129,7 @@ export function usePhoneTimeline(options:{
       }
       if(g.mode==='pan'){el.scrollLeft=g.scrollX-dx;el.scrollTop=g.scrollY-dy}
       if(g.mode==='move'){
-        const start=Math.max(0,o.snap(g.start+Math.round(dx/px)));
+        const desired=g.start+Math.round(dx/px),start=Math.max(0,g.id&&o.snapMove?o.snapMove(g.id,desired):o.snap(desired));
         g.patch={start};if(g.node)g.node.style.left=`${start*px}px`;
       }
       if(g.mode==='trim'){

@@ -9,7 +9,7 @@ export function normalizeAudioKeys(input:unknown):AudioKeyframe[]{
  return [...keys.values()].sort((a,b)=>a.frame-b.frame);
 }
 function evaluate(keys:AudioKeyframe[],frame:number,prop:'volume'|'pan',fallback:number){
- const track=prop==='pan'?keys.filter(k=>k.pan!==undefined):keys;
+ const track=keys;
  if(!track.length)return fallback;
  if(frame<=track[0].frame)return track[0][prop]!;
  if(frame>=track[track.length-1].frame)return track[track.length-1][prop]!;
@@ -17,13 +17,13 @@ function evaluate(keys:AudioKeyframe[],frame:number,prop:'volume'|'pan',fallback
  const a=track[lo],b=track[hi],t=(frame-a.frame)/(b.frame-a.frame);return a[prop]!+(b[prop]!-a[prop]!)*t;
 }
 export function makeAudioSampler(layer:MixLayer){
- const keys=normalizeAudioKeys(layer.audioKeys),start=finite(layer.start,0),duration=Math.max(0,finite(layer.duration,0)),fadeIn=Math.max(0,finite(layer.fadeIn,0)),fadeOut=Math.max(0,finite(layer.fadeOut,0));
+ const keys=normalizeAudioKeys(layer.audioKeys),panKeys=keys.filter(k=>k.pan!==undefined),start=finite(layer.start,0),duration=Math.max(0,finite(layer.duration,0)),fadeIn=Math.max(0,finite(layer.fadeIn,0)),fadeOut=Math.max(0,finite(layer.fadeOut,0));
  const volume=clamp(finite(layer.volume,1),0,2),pan=clamp(finite(layer.pan,0),-1,1);
  return (frame:number)=>{
   const f=finite(frame,start),local=f-start;let gain=evaluate(keys,f,'volume',volume);
   if(fadeIn>0)gain*=clamp(local/fadeIn,0,1);
   if(fadeOut>0)gain*=clamp((duration-local)/fadeOut,0,1);
-  return {gain:clamp(gain,0,2),pan:clamp(evaluate(keys,f,'pan',pan),-1,1)};
+  return {gain:clamp(gain,0,2),pan:clamp(evaluate(panKeys,f,'pan',pan),-1,1)};
  };
 }
 /** Include every actual key and fade boundary, with a clip-anchored 24 Hz grid
@@ -40,6 +40,6 @@ export function audioAutomationPoints(layer:MixLayer,fps:number,from:number,to:n
   for(let i=first;i<=last;i++){const f=start+i*step;if(f>a&&f<b)knots.add(f)}
  }
  const sorted=[...knots].sort((a,b)=>a-b),sample=makeAudioSampler(layer);
- const at=(f:number)=>{let i=sorted.findIndex(k=>k>=f);if(i<0||i===0||sorted[i]===f)return sample(f);const a=sorted[i-1],b=sorted[i],x=sample(a),y=sample(b),t=(f-a)/(b-a);return {gain:x.gain+(y.gain-x.gain)*t,pan:x.pan+(y.pan-x.pan)*t}};
+ const at=(f:number)=>{let lo=0,hi=sorted.length;while(lo<hi){const m=(lo+hi)>>1;if(sorted[m]<f)lo=m+1;else hi=m}const i=lo;if(i>=sorted.length||i===0||sorted[i]===f)return sample(f);const a=sorted[i-1],b=sorted[i],x=sample(a),y=sample(b),t=(f-a)/(b-a);return {gain:x.gain+(y.gain-x.gain)*t,pan:x.pan+(y.pan-x.pan)*t}};
  return [...new Set([from,...sorted.filter(k=>k>from&&k<to),to])].map(frame=>({frame,...at(frame)}));
 }

@@ -1,4 +1,4 @@
-import {PerspectiveCamera,OrthographicCamera,Vector3} from 'three';
+import {PerspectiveCamera,OrthographicCamera,Vector3,Euler} from 'three';
 export type EditorView='perspective'|'front'|'top'|'side';
 export type NavigationTool='orbit'|'pan'|'fly';
 export type EditorPose={yaw:number;pitch:number;distance:number;target:[number,number,number]};
@@ -34,3 +34,11 @@ export function makeEditorCamera(p:EditorPose,view:EditorView,aspect:number){
  return camera;
 }
 export const useShotCamera=(active:boolean,exporting:boolean,precision:boolean)=>active||exporting||precision;
+
+/** Convert the independent perspective viewport to ordinary shot transform fields.
+ * Caller must exclude parented or aim-constrained cameras. Lens remains unchanged. */
+export function shotTransformFromEditor(p:EditorPose,width:number,height:number){
+ const camera=makeEditorCamera(p,'perspective',width/height);
+ const e=new Euler().setFromQuaternion(camera.quaternion,'XYZ'),degrees=180/Math.PI;
+ return {x:camera.position.x/.8+width/2,y:-camera.position.y/.8+height/2,z:camera.position.z===0?Number.EPSILON:camera.position.z,rotationX:e.x*degrees,rotationY:e.y*degrees,rotation:-e.z*degrees};
+}

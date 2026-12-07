@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
@@ -152,6 +153,9 @@ public final class MainActivity extends Activity {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+                // Prefer the phone's primary storage in the system Files browser.
+                // Some OEM document providers may choose a different starting location.
+                intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:"));
                 ArrayList<String> types=new ArrayList<>();
                 String[] accepts=params.getAcceptTypes();
                 if(accepts!=null)for(String accept:accepts)if(accept!=null)for(String part:accept.split(",")){

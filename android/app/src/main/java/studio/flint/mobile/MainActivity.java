@@ -1,6 +1,8 @@
 package studio.flint.mobile;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -28,7 +30,9 @@ import java.util.concurrent.Executors;
 /** Offline editor host. Only bundled pages may invoke the narrowly scoped save bridge. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
-    private static final int PICK_FILES = 100, SAVE_FILE = 101;
+    private static final int PICK_FILES = 100, SAVE_FILE = 101, MIC_PERMISSION = 102;
+    private PermissionRequest microphoneRequest;
+    private boolean foreground;
     private static final int MAX_CHUNK = 128 * 1024;
     private static final long MAX_SAVE = 2L * 1024 * 1024 * 1024;
     private WebView web;
@@ -126,15 +130,43 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest request){
+                // Never grant camera, screen capture, or any permission to a remote origin.
+                String[] resources=request.getResources();
+                if(destroyed||!foreground||!isLocal(request.getOrigin())||resources.length!=1||!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])){
+                    request.deny();return;
+                }
+                if(microphoneRequest!=null){request.deny();return;}
+                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});return;
+                }
+                microphoneRequest=request;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC_PERMISSION);
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest request){
+                if(microphoneRequest==request)microphoneRequest=null;
+            }
             @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,FileChooserParams params){
                 if(chooser!=null)chooser.onReceiveValue(null);
                 chooser=callback;
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
                 ArrayList<String> types=new ArrayList<>();
                 String[] accepts=params.getAcceptTypes();
                 if(accepts!=null)for(String accept:accepts)if(accept!=null)for(String part:accept.split(",")){
-                    String mime=part.trim();
+                    String mime=part.trim().toLowerCase(Locale.ROOT);
+                    switch(mime){
+                        case ".svg": mime="image/svg+xml";break;
+                        case ".ttf": mime="font/ttf";break;
+                        case ".otf": mime="font/otf";break;
+                        case ".woff": mime="font/woff";break;
+                        case ".woff2": mime="font/woff2";break;
+                        case ".srt": mime="application/x-subrip";break;
+                        case ".vtt": mime="text/vtt";break;
+                        case ".flint": case ".flintpack": mime="application/octet-stream";break;
+                        case ".json": mime="application/json";break;
+                    }
                     if(mime.matches("[a-zA-Z0-9!#_.+-]+/([a-zA-Z0-9!#_.+-]+|\\*)")&&!types.contains(mime))types.add(mime);
                 }
                 intent.setType(types.size()==1?types.get(0):"*/*");
@@ -284,10 +316,20 @@ public final class MainActivity extends Activity {
     private void checkpoint(){if(web!=null&&!destroyed)web.evaluateJavascript("window.dispatchEvent(new Event('flint:checkpoint'))",null);}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(proxyBridge!=null)proxyBridge.cancel();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:"+(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL&&level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)+"}}))",null);}}
     @Override public void onLowMemory(){super.onLowMemory();if(proxyBridge!=null)proxyBridge.cancel();if(web!=null&&!destroyed){checkpoint();web.evaluateJavascript("window.dispatchEvent(new CustomEvent('flint:memory',{detail:{critical:true}}))",null);}}
-    @Override protected void onPause(){if(proxyBridge!=null)proxyBridge.cancel();checkpoint();super.onPause();if(web!=null)web.onPause();}
-    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();publishCurrentThermalStatus();}
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(requestCode,permissions,results);
+        if(requestCode!=MIC_PERMISSION)return;
+        PermissionRequest request=microphoneRequest;microphoneRequest=null;
+        if(request==null)return;
+        if(!destroyed&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&isLocal(request.getOrigin()))
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        else request.deny();
+    }
+    @Override protected void onPause(){foreground=false;if(web!=null&&!destroyed)web.evaluateJavascript("window.dispatchEvent(new Event('flint:background'))",null);if(proxyBridge!=null)proxyBridge.cancel();checkpoint();super.onPause();if(web!=null)web.onPause();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(web!=null)web.onResume();publishCurrentThermalStatus();}
     @Override protected void onDestroy(){
         destroyed=true;
+        if(microphoneRequest!=null){microphoneRequest.deny();microphoneRequest=null;}
         if(Build.VERSION.SDK_INT>=29&&power!=null&&thermalListener!=null)try{power.removeThermalStatusListener(thermalListener);}catch(RuntimeException ignored){}
         thermalListener=null;
         if(videoBridge!=null)videoBridge.close();

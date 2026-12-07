@@ -5,7 +5,7 @@ type Bridge={postMessage:(data:string|ArrayBuffer)=>void;onmessage:((event:Messa
 const bridge=()=> (window as Window & {FlintVideo?:Bridge}).FlintVideo;
 let busy=false,sequence=0;
 export const nativeVideoAvailable=()=>isAndroidHost()&&!!bridge();
-export async function openNativeVideo(settings:{width:number;height:number;fps:number;count:number;bitrate:number;name:string;audioSamples?:number}){
+export async function openNativeVideo(settings:{width:number;height:number;fps:number;count:number;bitrate:number;name:string;audioSamples?:number;gallery?:boolean}){
  const host=bridge();if(!nativeVideoAvailable()||!host)throw Error('Native Android encoder unavailable');if(busy)throw Error('Native encoder busy');
  busy=true;let active=false;
  const send=(op:string,fields:Record<string,unknown>={},timeout=60000,bytes?:Uint8Array)=>new Promise<Reply>((resolve,reject)=>{

@@ -26,8 +26,9 @@ is committed. The Gradle files use AGP 8.7.3 and AndroidX WebKit 1.12.1.
 ## Device behavior
 - Portrait and landscape retain the editor across configuration changes.
 - Android system insets protect controls from cutouts, bars and keyboard.
-- Storage Access Framework supports local file selection and user-chosen
-  output destinations. No broad storage permission required.
+- Storage Access Framework opens the Android Files browser, prefers primary internal storage, and requests local-only providers. Android may honor or ignore the initial location depending on its document provider. Imported media is copied into Flint's app-private IndexedDB asset database; project edits do not modify the selected original. No broad storage permission is required.
+- Voiceover: Project > Record voiceover requests microphone access only after tapping the record control. The app records in the foreground, converts the result to WAV and passes it through the normal editable audio import. Recordings are limited to 90 seconds per take in this alpha. Leaving the foreground or closing the recorder discards an active recording. Test permission denial, grant, backgrounding, restart, waveform and export on physical devices.
+- No contacts, location, phone, all-files, background microphone or network permission is requested. Android app-private storage does not require a permission prompt.
 - Exports transfer in 128 KiB chunks, capped at 2 GiB per document.
   Transfer failures may leave a partial destination; the user is notified.
 - Android WebView supplies WebGL and available WebCodecs support. MP4,

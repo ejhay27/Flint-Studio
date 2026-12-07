@@ -9,7 +9,8 @@ test('effect defaults have finite scalar shader parameters',()=>{
 test('amount and mirror packing use the declared keys',()=>{
   for(const type of ['film-grain','hue-shift','turbulence','mirror']){
     const e=createEffect(type);e.params[type==='mirror'?'axis':'amount']=.32;
-    assert.equal(effectVector(e,0)[0],.32);
+    const def=EFFECTS.find(d=>d.id===type),param=def.params.find(p=>p.key===(type==='mirror'?'axis':'amount'));
+    assert.equal(effectVector(e,0)[0],Math.min(param.max,Math.max(param.min,.32)));
   }
 });
 test('numeric curves hold both endpoints and interpolate inside',()=>{
@@ -39,4 +40,14 @@ test('explicit diamond creates only the requested parameter key',()=>{
  const e=createEffect('glow'),out=edit(e,'strength',1.5,12,true);
  assert.deepEqual(out.keys,[{frame:12,params:{strength:1.5}}]);
  assert.equal(at(out,0).radius,e.params.radius);
+});
+
+test('duplicate parameter keys at the same frame use the last value consistently',()=>{
+ const e={...createEffect('brightness-contrast'),keys:[{frame:0,params:{brightness:0}},{frame:0,params:{brightness:.5}},{frame:10,params:{brightness:1}}]};
+ assert.equal(at(e,0).brightness,.5);assert.equal(at(e,5).brightness,.75);
+});
+test('legacy parameters are finite, defaulted and clamped before GPU upload',()=>{
+ const e=createEffect('glow'),bad={...e,params:{radius:Infinity,strength:1000}};
+ assert.equal(effectVector(bad,0)[0],e.params.radius);assert.equal(effectVector(bad,0)[1],3);
+ assert.ok(effectVector({...e,params:{radius:NaN,strength:'bad'},keys:undefined},NaN).every(Number.isFinite));
 });

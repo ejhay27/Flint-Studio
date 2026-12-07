@@ -38,7 +38,7 @@
 }
 /* Portrait tablet: composition above a full-width, expandable work shelf.
    Landscape uses a single side dock; desktop retains independent dual docks. */
-@media(min-width:700px) and (max-width:899px) {
+@media(min-width:700px) and (max-width:899px) and (orientation:portrait) {
   .main-workspace { flex-direction:column; }
   .main-workspace>.editor { order:0; }
   .main-workspace>.workspace-divider { order:1; }
@@ -74,4 +74,15 @@
   .divider-y { height:16px; }
   .divider-y::after { top:7px; }
   .clip-handle { width:24px; }
+}
+
+/* Compact landscape phone/tablet: preserve room for the preview. */
+@media(min-width:700px) and (max-height:500px) and (orientation:landscape) and (pointer:coarse) {
+ .timeline-panel { height:clamp(96px,32dvh,168px); min-height:96px; }
+ .timeline-top { min-height:36px; height:36px; }
+ .timeline-foot,.desktop-context { display:none; }
+ .workspace-nav { min-height:44px; height:44px; }
+ .view-toolbar { min-height:32px; height:32px; }
+ .preview-wrap { padding:4px; }
+ .divider-y { display:none; }
 }

@@ -28,6 +28,9 @@ export type OfflineExportOptions = {
   queueDepth?: () => number;
   /** Maximum queued frames before waiting (default 4). */
   maxQueue?: number;
+  /** Maximum uninterrupted encoder queue stall before failing. */
+  queueTimeoutMs?: number;
+  checkError?: () => void;
   /** Keyframe interval in seconds (default 2). */
   keyframeIntervalSec?: number;
   /** Cooperative cancellation flag. */
@@ -59,13 +62,12 @@ export const timestampUsAt = (index: number, exportFps: number) => Math.round((i
 export async function runOfflineExport(opts: OfflineExportOptions): Promise<OfflineExportResult> {
   const {
     startFrame, frameCount, compFps, exportFps, awaitMedia, render, encode,
-    queueDepth, maxQueue = 4, keyframeIntervalSec = 2, signal, flush, onProgress,
+    queueDepth, maxQueue = 4, queueTimeoutMs=30000, checkError, keyframeIntervalSec = 2, signal, flush, onProgress,
   } = opts;
-  if (!(frameCount > 0)) throw new Error('Offline export needs at least one frame');
-  if (!(exportFps > 0) || !(compFps > 0)) throw new Error('Invalid frame rate for offline export');
+  if (!Number.isSafeInteger(frameCount)||!(frameCount > 0)||!Number.isFinite(startFrame)||startFrame<0) throw new Error('Offline export needs at least one frame');
+  if (!Number.isFinite(exportFps)||!Number.isFinite(compFps)||!(exportFps > 0) || !(compFps > 0)||!Number.isSafeInteger(maxQueue)||maxQueue<1||!Number.isFinite(queueTimeoutMs)||queueTimeoutMs<=0||!Number.isFinite(keyframeIntervalSec)||keyframeIntervalSec<=0) throw new Error('Invalid frame rate for offline export');
   const now = opts.now || (() => Date.now());
   const t0 = now();
-  const durationUs = Math.round(1_000_000 / exportFps);
   const keyEvery = Math.max(1, Math.round(keyframeIntervalSec * exportFps));
   const timestampsUs: number[] = [];
   const compFrames: number[] = [];
@@ -79,20 +81,29 @@ export async function runOfflineExport(opts: OfflineExportOptions): Promise<Offl
       cancelled = true;
       break;
     }
+    checkError?.();
+    const queueStart=Date.now();
     while (queueDepth && queueDepth() >= maxQueue) {
+      checkError?.();
+      if(Date.now()-queueStart>=queueTimeoutMs)throw Error('Video encoder queue stopped progressing. Try a lower export resolution or another codec.');
       backpressureWaits++;
       if (signal?.aborted) { cancelled = true; break; }
       await sleep(1);
     }
-    if (cancelled) break;
+    if (cancelled||signal?.aborted){cancelled=true;break}
+    checkError?.();
     const compFrame = compFrameAt(startFrame, i, compFps, exportFps);
     if (awaitMedia) {
       await awaitMedia(compFrame, i);
       mediaWaits++;
     }
+    if(signal?.aborted){cancelled=true;break}
+    checkError?.();
     const frame = await render(compFrame, i);
     try {
-      const timestampUs = timestampUsAt(i, exportFps);
+      if(signal?.aborted){cancelled=true;break}
+      checkError?.();
+      const timestampUs = timestampUsAt(i, exportFps),durationUs=timestampUsAt(i+1,exportFps)-timestampUs;
       await encode(frame, { timestampUs, durationUs, keyframe: i % keyEvery === 0, index: i });
       timestampsUs.push(timestampUs);
       compFrames.push(compFrame);
@@ -103,7 +114,8 @@ export async function runOfflineExport(opts: OfflineExportOptions): Promise<Offl
     }
     onProgress?.({ index: i, done: framesEncoded, total: frameCount, elapsedMs: now() - t0, compFrame });
   }
-  if (!cancelled && flush) await flush();
+  if(signal?.aborted)cancelled=true;
+  if (!cancelled && flush){checkError?.();await flush();checkError?.();if(signal?.aborted)cancelled=true}
   return { framesEncoded, cancelled, elapsedMs: now() - t0, timestampsUs, compFrames, mediaWaits, backpressureWaits };
 }
 
@@ -174,19 +186,21 @@ export async function encodeOpusPcm(opts: {
   let chunks = 0;
   let meta: OpusMeta | null = null;
   let cancelled = false;
+  let encoderError: Error | null = null;
   const encoder = new AE({
-    output: (chunk: any) => {
+    output: (chunk: any, metadata?: any) => {
       const buf = new Uint8Array(chunk.byteLength);
       chunk.copyTo(buf);
-      const desc = chunk.metadata?.decoderConfig?.description;
+      const desc = (metadata ?? chunk.metadata)?.decoderConfig?.description;
       if (!meta) {
-        const priv = desc ? new Uint8Array(desc instanceof ArrayBuffer ? desc : desc.buffer ?? desc) : undefined;
+        const priv = desc instanceof ArrayBuffer ? new Uint8Array(desc).slice() : ArrayBuffer.isView(desc) ? new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength).slice() : undefined;
+        const preSkip = priv && priv.length >= 12 ? priv[10] | (priv[11] << 8) : 0;
         meta = {
           sampleRate: rate,
           channels,
           // Opus pre-skip lives at bytes 10..11 of OpusHead; read it, never invent it.
-          preSkip: priv && priv.length >= 12 ? priv[10] | (priv[11] << 8) : 0,
-          codecDelayUs: 0,
+          preSkip,
+          codecDelayUs: Math.round(preSkip * 1_000_000 / OPUS_SAMPLE_RATE),
           seekPreRollUs: 80_000,
           codecPrivate: priv,
         };
@@ -195,17 +209,21 @@ export async function encodeOpusPcm(opts: {
       opts.onChunk({ data: buf, timestamp: chunk.timestamp / 1e6, duration: (chunk.duration ?? 20_000) / 1e6, keyframe: true });
       chunks++;
     },
-    error: (e: any) => { throw e instanceof Error ? e : new Error(String(e)); },
+    error: (e: any) => { encoderError = e instanceof Error ? e : new Error(String(e)); },
   });
-  encoder.configure(config);
   try {
+    encoder.configure(config);
     const srcRate = opts.pcm.sampleRate;
     const srcChannels = Array.from({ length: channels }, (_, c) => resampleChannel(opts.pcm.getChannelData(c), srcRate, rate));
     const startSample = Math.max(0, Math.round(opts.startSec * rate));
     const endSample = Math.min(srcChannels[0].length, Math.round(opts.endSec * rate));
     for (let pos = startSample; pos < endSample; pos += OPUS_FRAME_SAMPLES) {
       if (opts.signal?.aborted) { cancelled = true; break; }
+      if (encoderError) throw encoderError;
+      const queueStart=Date.now();
       while ((encoder.encodeQueueSize ?? 0) >= maxQueue) {
+        if(Date.now()-queueStart>=30000)throw Error('Audio encoder queue stopped progressing');
+        if (encoderError) throw encoderError;
         await sleep(1);
         if (opts.signal?.aborted) { cancelled = true; break; }
       }
@@ -218,12 +236,15 @@ export async function encodeOpusPcm(opts: {
         sampleRate: rate,
         numberOfFrames: count,
         numberOfChannels: channels,
-        timestamp: Math.round((pos / rate) * 1e6),
+        timestamp: Math.round(((pos - startSample) / rate) * 1e6),
         data: planar,
       });
       try { encoder.encode(data); } finally { data.close?.(); }
     }
-    if (!cancelled) await encoder.flush();
+    if (!cancelled) {
+      await encoder.flush();
+      if (encoderError) throw encoderError;
+    }
   } finally {
     try { encoder.close(); } catch { /* already closed */ }
   }

@@ -14,9 +14,11 @@ for(const[width,height]of [[390,844],[768,1024],[1366,768]]){
   await page.setViewportSize({width,height});await page.goto('/?project='+encodeScene(libraryScene()));
   await page.getByRole('button',{name:'Select layer Color study',exact:true}).click();
   await page.getByRole('button',{name:width<700?'Inspector':'Properties',exact:true}).click();
-  const select=page.locator('#inspector-panel .effect-add-select').first();
-  await select.selectOption('duotone');
-  const card=page.locator('.effect-card').filter({hasText:'Duotone'});await card.locator('.effect-card-title').click();
+  await page.getByRole('button',{name:/Browse effects/}).click();
+  await page.getByRole('textbox',{name:'Search effects',exact:true}).fill('Duotone');
+  await page.getByRole('button',{name:'Apply Duotone',exact:true}).click();
+  await page.getByRole('button',{name:'View stack',exact:true}).click();
+  const card=page.locator('.effect-card').filter({hasText:'Duotone'});const title=card.locator('.effect-card-title');await expect(title).toBeVisible();if(await title.getAttribute('aria-expanded')!=='true')await title.click();
   const row=card.locator('.effect-param').filter({hasText:'Amount'});
   await row.getByTitle('Keyframe this parameter',{exact:true}).click();
   await row.locator('input').fill('.9');

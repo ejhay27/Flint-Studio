@@ -1,0 +1,38 @@
+name: Flint Mobile Touch
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'tests/e2e/scenes.ts'
+      - 'playwright.config.ts'
+      - 'package*.json'
+      - '.github/workflows/mobile-touch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flint-mobile-touch-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Phone and tablet editing regression checks
+        run: npx playwright test tests/e2e/mobile.spec.ts tests/e2e/arrangements.spec.ts tests/e2e/reliability.spec.ts tests/e2e/camera.spec.ts tests/e2e/effect-batch-ui.spec.ts --workers=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flint-mobile-touch-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore

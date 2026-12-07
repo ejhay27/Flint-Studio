@@ -1,0 +1,28 @@
+.audio-meter-box,.audio-eq-box{display:grid;gap:8px;border:1px solid #80808040;border-radius:7px;padding:8px;margin:6px 0;min-width:0}
+.audio-monitor-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.audio-monitor-title button,.audio-eq-bands button{min-height:32px}
+.audio-meter-box canvas,.audio-eq-box svg{display:block;width:100%;background:#14191f;border-radius:5px}
+.audio-eq-box svg{color:#aab8c6}
+.audio-eq-box svg text{font-size:9px;fill:currentColor}
+.eq-grid{stroke:currentColor;opacity:.2}
+.eq-response{stroke:#9cc6e5;stroke-width:1.8;fill:none}
+.eq-point{fill:#8fa7ba;stroke:#253443;stroke-width:1}
+.eq-selected{fill:#ecd19b;stroke:#332e23;stroke-width:1}
+.audio-eq-bands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.audio-eq-bands button[aria-pressed=true]{outline:1px solid #9cc6e5}
+.audio-meter-box small,.audio-eq-box small{font-size:11px;line-height:1.35;opacity:.75}
+@media(pointer:coarse){.audio-monitor-title button,.audio-eq-bands button,.audio-eq-box input[type=range]{min-height:44px}}
+
+.sound-design-inspector{display:grid;gap:8px;min-width:0;margin:8px 0}
+.sound-design-section{border:1px solid #80808040;border-radius:6px;min-width:0}
+.sound-design-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;min-height:34px;text-align:left;padding:6px 8px}
+.sound-design-heading span{font-size:11px;opacity:.75}
+.sound-design-controls{display:grid;gap:8px;padding:8px;min-width:0}
+.sound-design-controls small,.sound-design-inspector>small{font-size:11px;line-height:1.4;opacity:.75}
+.sound-design-controls input[type=range]{width:100%;min-width:0}
+@media(pointer:coarse){.sound-design-heading,.sound-design-controls button,.sound-design-controls input[type=range],.sound-design-inspector .action-grid button{min-height:44px}}
+
+.beat-sync-controls,.beat-marker-nav{display:grid;gap:8px;border:1px solid #80808040;border-radius:6px;padding:8px;margin:8px 0;min-width:0}
+.beat-sync-controls small,.beat-marker-nav small{font-size:11px;line-height:1.4;opacity:.8}
+.beat-sync-controls input,.beat-marker-nav input,.beat-sync-controls select,.beat-marker-nav select{min-width:0;max-width:100%}
+@media(pointer:coarse){.beat-sync-controls button,.beat-marker-nav button,.beat-sync-controls select,.beat-marker-nav select,.beat-sync-controls input,.beat-marker-nav input{min-height:44px}}

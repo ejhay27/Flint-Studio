@@ -112,16 +112,30 @@ test('render graph scheduling: depth groups, mask order, offscreen frames', () =
   comp.render({ scene, camera: cam, width: 1920, height: 1080, background: '#000', items: [{ type: 'group', id: 'g', objects: [A, B] }] });
   assert.ok(calls.includes('scene:A+B'), 'group renders both objects in one depth pass');
   assert.equal(comp.stats.groups, 1);
+  assert.equal(comp.stats.targets,4,'group without matte or effects needs four targets');
+  assert.equal(comp.stats.textureBytes,1920*1080*20);
 
   calls.length = 0;
   comp.render({ scene, camera: cam, width: 1920, height: 1080, background: '#000', items: [{ type: 'layer', id: 'a', objects: [A], mask: { texture: new THREE.Texture() }, effects: fx, maskOrder: 'before' }] });
   assert.equal(calls.filter(c => c === 'quad').length, 4, 'mask pass, effect pass, composite pass, final blit');
   assert.equal(comp.stats.maskBeforeEffects, 1);
+  assert.equal(comp.stats.targets,5,'effect stack adds only the effect buffer');
 
+  calls.length=0;
+  comp.render({scene,camera:cam,width:1920,height:1080,background:null,offscreen:true,items:[{type:'layer',id:'a',objects:[A],crossfadePair:'t'},{type:'layer',id:'b',objects:[B],crossfadePair:'t'}]});
+  assert.equal(comp.stats.crossfadePairs,1);
+  assert.equal(comp.stats.crossfadeFallbacks,0);
+  assert.equal(comp.stats.targets,4,'crossfade reuses existing targets');
+  assert.deepEqual(calls,['scene:A','quad','scene:B','quad']);
+  calls.length=0;
+  comp.render({scene,camera:cam,width:1920,height:1080,background:null,offscreen:true,items:[{type:'layer',id:'a',objects:[A],crossfadePair:'t'},{type:'layer',id:'b',objects:[B],crossfadePair:'t',blend:'screen'}]});
+  assert.equal(comp.stats.crossfadePairs,0);
+  assert.equal(comp.stats.crossfadeFallbacks,2);
   calls.length = 0;
   const layered = comp.render({ scene, camera: cam, width: 3840, height: 2160, background: null, offscreen: true, items: [{ type: 'layer', id: 'a', objects: [A] }] });
   assert.equal(layered, true);
   assert.deepEqual(comp.resultSize, { width: 3840, height: 2160 });
+  assert.equal(comp.stats.targets,4,'unused effect target is released');
   assert.ok(comp.readPixels());
   comp.dispose();
 });

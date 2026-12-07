@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
+const b=await build({entryPoints:['src/shapeModifiers.ts','src/vectorNodes.ts'],bundle:true,format:'esm',write:false,outdir:'dist'});
+const load=f=>import('data:text/javascript;base64,'+Buffer.from(b.outputFiles.find(x=>x.path.endsWith(f)).text).toString('base64'));
+const {applyShapeModifiers,defaultModifier,keyModifier,modifierAt,normalizeModifiers}=await load('shapeModifiers.js');
+const {primitiveContour}=await load('vectorNodes.js');
+test('repeater retains original and creates transformed copies without mutating input',()=>{const c=primitiveContour('rectangle'),m={...defaultModifier('repeat','r'),count:3,x:20};const result=applyShapeModifiers([c],[m],0);assert.equal(result.length,3);assert.equal(result[2].nodes[0].point.x,c.nodes[0].point.x+40);assert.equal(c.nodes[0].point.x,-180)});
+test('stack order is meaningful and total anchors stay bounded',()=>{const c=primitiveContour('star'),r={...defaultModifier('repeat','r'),count:16},z={...defaultModifier('zigzag','z'),count:16};const a=applyShapeModifiers([c],[r,z],0),b=applyShapeModifiers([c],[z,r],0);assert.ok(a.flatMap(c=>c.nodes).length<=256);assert.ok(b.flatMap(c=>c.nodes).length<=256);assert.notDeepEqual(a,b)});
+test('animated modifiers interpolate and disabled modifiers preserve original geometry',()=>{const c=[primitiveContour('ellipse')];let m=defaultModifier('twist','t');m=keyModifier(m,0,{...m,amount:0});m=keyModifier(m,10,{...m,amount:90});assert.equal(modifierAt(m,5).amount,45);assert.deepEqual(applyShapeModifiers(c,[{...m,enabled:false}],5),c);assert.equal(normalizeModifiers([m,m]).length,1)});

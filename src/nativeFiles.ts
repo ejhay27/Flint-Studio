@@ -5,7 +5,7 @@ type FileHost={postMessage:(data:string)=>void;onmessage:((event:MessageEvent<st
 const host=()=> (window as Window & {FlintFiles?:FileHost}).FlintFiles;
 let sequence=0,busy=false;
 export const isAndroidHost=()=>location.origin==='https://appassets.androidplatform.net';
-export async function saveDocument(data:string|Blob,name:string,type:string):Promise<void>{
+export async function saveDocument(data:string|Blob,name:string,type:string,gallery=false):Promise<void>{
  const blob=typeof data==='string'?new Blob([data],{type}):data;
  if(!isAndroidHost()){
   const url=URL.createObjectURL(blob);const link=document.createElement('a');
@@ -24,7 +24,7 @@ export async function saveDocument(data:string|Blob,name:string,type:string):Pro
   try{bridge.postMessage(JSON.stringify({id,op,...fields}))}catch(e){clearTimeout(timer);bridge.onmessage=null;reject(e)}
  });
  try{
-  await send('begin',{name:name.slice(0,180),mime:type,size:blob.size},600000);opened=true;
+  await send('begin',{name:name.slice(0,180),mime:type,size:blob.size,gallery},600000);opened=true;
   for(let i=0;i<blob.size;i+=131072){
    const bytes=new Uint8Array(await blob.slice(i,i+131072).arrayBuffer());
    let binary='';for(let j=0;j<bytes.length;j+=8192)binary+=String.fromCharCode(...bytes.subarray(j,j+8192));

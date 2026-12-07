@@ -69,12 +69,37 @@ public final class NativeCodecSmoke extends Instrumentation {
                 }
                 if(!avc||!aac)throw new AssertionError("Missing native A/V track");
             }finally{ex.release();}
-            result.putString("stream","\nPASS: Native AVC/AAC encoding, remux, source frame timing and colors.\n");
+            runGallerySmoke();
+            result.putString("stream","\nPASS: Native AVC/AAC encoding, remux, source frame timing, colors and MediaStore lifecycle.\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             result.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e)+"\n");
             finish(Activity.RESULT_CANCELED,result);
         }finally{for(File file:Arrays.asList(video,audio,combined))if(file!=null)file.delete();}
+    }
+    private void runGallerySmoke()throws Exception{
+        if(android.os.Build.VERSION.SDK_INT<29)return;
+        android.content.ContentResolver resolver=getTargetContext().getContentResolver();
+        android.net.Uri uri=null;
+        android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(2,2,android.graphics.Bitmap.Config.ARGB_8888);
+        try{
+            uri=GalleryExport.begin(resolver,"flint-smoke-"+java.util.UUID.randomUUID()+".png","image/png");
+            try(java.io.OutputStream out=resolver.openOutputStream(uri,"wt")){
+                if(out==null||!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new AssertionError("Cannot write test PNG");
+            }
+            GalleryExport.publish(resolver,uri);
+            try(android.database.Cursor cursor=resolver.query(uri,new String[]{android.provider.MediaStore.MediaColumns.IS_PENDING},null,null,null)){
+                if(cursor==null||!cursor.moveToFirst()||cursor.getInt(0)!=0)throw new AssertionError("Media item not published");
+            }
+            try(java.io.InputStream in=resolver.openInputStream(uri)){
+                if(in==null||in.read()!=137)throw new AssertionError("Published PNG bytes missing");
+            }
+        }finally{bitmap.recycle();GalleryExport.discard(resolver,uri);}
+        android.net.Uri abandoned=GalleryExport.begin(resolver,"flint-abort-"+java.util.UUID.randomUUID()+".png","image/png");
+        GalleryExport.discard(resolver,abandoned);
+        try(android.database.Cursor cursor=resolver.query(abandoned,new String[]{android.provider.MediaStore.MediaColumns._ID},null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst())throw new AssertionError("Abandoned media was retained");
+        }
     }
     private void runProxySmoke()throws Exception{
         File cache=getTargetContext().getCacheDir();

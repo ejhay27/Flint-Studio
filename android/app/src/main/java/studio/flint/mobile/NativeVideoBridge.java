@@ -24,7 +24,7 @@ final class NativeVideoBridge {
     private NativeAudioEncoder audio;
     private boolean audioReady;
     private long durationUs;
-    private boolean busy,active,closed;
+    private boolean busy,active,closed,galleryOutput;
     private String pendingId,name;
     private JavaScriptReplyProxy pendingReply;
     NativeVideoBridge(Activity a){activity=a;}
@@ -52,7 +52,7 @@ final class NativeVideoBridge {
                 if(closed)return;
                 busy=false;
                 if(err!=null){active=false;respond(reply,id,false,err);return;}
-                if(!pick){respond(reply,id,true,d);return;}
+                if(!pick){if("Saved to gallery".equals(d))active=false;respond(reply,id,true,d);return;}
                 pendingId=id;pendingReply=reply;
                 Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("video/mp4");intent.putExtra(Intent.EXTRA_TITLE,name);
@@ -91,6 +91,7 @@ final class NativeVideoBridge {
                 int w=m.getInt("width"),h=m.getInt("height"),count=m.getInt("count"),bitrate=m.getInt("bitrate");double fps=m.getDouble("fps");
                 final int samples=m.optInt("audioSamples",0);
                 if(samples<0||samples>NativeAudioEncoder.RATE*600||!Double.isFinite(fps)||fps<=0||count<=0||Math.abs(samples-Math.round(count/fps*NativeAudioEncoder.RATE))>1&&samples!=0)throw new IOException("Invalid audio/video duration");
+                galleryOutput=m.optBoolean("gallery",false)&&GalleryExport.supported("video/mp4");
                 active=true;
                 task(reply,request,()->{
                     temp=File.createTempFile("flint-native-",".mp4",activity.getCacheDir());
@@ -122,7 +123,7 @@ final class NativeVideoBridge {
                     }
                     case "finish":
                         if(!audioReady)throw new IOException("Incomplete audio stream");
-                        task(reply,request,()->{encoder.finish();encoder=null;if(audioTemp!=null){combinedTemp=File.createTempFile("flint-av-",".mp4",activity.getCacheDir());NativeAudioEncoder.combine(temp,audioTemp,combinedTemp,durationUs);temp.delete();audioTemp.delete();}return null;},true);break;
+                        task(reply,request,()->{encoder.finish();encoder=null;if(audioTemp!=null){combinedTemp=File.createTempFile("flint-av-",".mp4",activity.getCacheDir());NativeAudioEncoder.combine(temp,audioTemp,combinedTemp,durationUs);temp.delete();audioTemp.delete();}if(galleryOutput){GalleryExport.copy(activity.getContentResolver(),combinedTemp!=null?combinedTemp:temp,name,"video/mp4");cleanup();return "Saved to gallery";}return null;},!galleryOutput);break;
                     case "abort":
                         busy=true;worker.execute(()->{cleanup();activity.runOnUiThread(()->{if(closed)return;active=false;busy=false;respond(reply,request,true,null);});});break;
                     default:throw new IOException("Unknown codec operation");

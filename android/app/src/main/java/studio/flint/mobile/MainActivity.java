@@ -31,7 +31,7 @@ import java.util.concurrent.Executors;
 /** Offline editor host. Only bundled pages may invoke the narrowly scoped save bridge. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
-    private static final int PICK_FILES = 100, SAVE_FILE = 101, MIC_PERMISSION = 102;
+    private static final int PICK_FILES = 100, SAVE_FILE = 101, MIC_PERMISSION = 103;
     private PermissionRequest microphoneRequest;
     private boolean foreground;
     private static final int MAX_CHUNK = 128 * 1024;
@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
         final String id;
         final JavaScriptReplyProxy beginReply;
         OutputStream out;
+        Uri galleryUri;
         long written;
         boolean busy;
         SaveSession(long size, String id, JavaScriptReplyProxy reply) {
@@ -243,6 +244,21 @@ public final class MainActivity extends Activity {
                 String mime=msg.optString("mime","application/octet-stream");
                 Set<String> allowed=new HashSet<>(Arrays.asList("video/mp4","video/webm","audio/wav","image/png","image/svg+xml","application/json","application/octet-stream","text/plain"));
                 if(!allowed.contains(mime))mime="application/octet-stream";
+                if(msg.optBoolean("gallery",false)&&GalleryExport.supported(mime)){
+                    SaveSession s=new SaveSession(size,id,proxy);save=s;s.busy=true;
+                    final String format=mime;
+                    io.execute(()->{
+                        String failure=null;
+                        try{
+                            s.galleryUri=GalleryExport.begin(getContentResolver(),name,format);
+                            s.out=getContentResolver().openOutputStream(s.galleryUri,"wt");
+                            if(s.out==null)throw new IOException("Cannot open media destination");
+                        }catch(Exception e){failure="Cannot create media export";GalleryExport.discard(getContentResolver(),s.galleryUri);s.galleryUri=null;}
+                        final String err=failure;
+                        runOnUiThread(()->{if(destroyed)return;s.busy=false;if(err!=null){closeAsync(s);reply(s.beginReply,s.id,false,err);}else reply(s.beginReply,s.id,true,null);});
+                    });
+                    return;
+                }
                 Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType(mime);
                 intent.putExtra(Intent.EXTRA_TITLE,name);
@@ -270,7 +286,11 @@ public final class MainActivity extends Activity {
                 s.busy=true;
                 io.execute(()->{
                     String failure=complete?null:"Save cancelled or incomplete; check the destination";
-                    try{if(s.out!=null){s.out.flush();s.out.close();s.out=null;}}catch(IOException e){failure="Close failed; output may be incomplete";}
+                    try{
+                        if(s.out!=null){try{s.out.flush();}finally{s.out.close();s.out=null;}}
+                        if(s.galleryUri!=null&&complete)GalleryExport.publish(getContentResolver(),s.galleryUri);
+                    }catch(Exception e){failure="Close or publish failed; export incomplete";}
+                    finally{if(s.galleryUri!=null){if(failure!=null)GalleryExport.discard(getContentResolver(),s.galleryUri);s.galleryUri=null;}}
                     final String err=failure;
                     runOnUiThread(()->{if(destroyed)return;if(save==s)save=null;reply(proxy,request,err==null,err);});
                 });
@@ -279,7 +299,7 @@ public final class MainActivity extends Activity {
     }
     private void closeAsync(SaveSession s){
         if(save==s)save=null;
-        io.execute(()->{try{if(s.out!=null)s.out.close();}catch(IOException ignored){}s.out=null;});
+        io.execute(()->{try{if(s.out!=null)s.out.close();}catch(IOException ignored){}s.out=null;GalleryExport.discard(getContentResolver(),s.galleryUri);s.galleryUri=null;});
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);

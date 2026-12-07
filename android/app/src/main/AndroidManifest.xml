@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="false"/>
     <application android:label="Flint Studio" android:theme="@style/FlintTheme"
         android:hardwareAccelerated="true" android:allowBackup="false"
